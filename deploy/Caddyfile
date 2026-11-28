@@ -1,0 +1,11 @@
+YOUR_DOMAIN {
+	encode gzip
+	# WebSocket (/ws/voice) and normal HTTP both go to the app
+	reverse_proxy 127.0.0.1:3000 {
+		flush_interval -1
+	}
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+	}
+}

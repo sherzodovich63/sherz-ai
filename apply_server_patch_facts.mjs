@@ -47,7 +47,9 @@ app.delete('/api/facts/:id', async (req, res) => {
     await factDeleteSafe({ where: { id: row.id } });
     res.json({ ok: true });`, 'DELETE /api/facts/:id');
 
-// 2) POST: the owner is the signed-in user
+// 2) POST: the owner is the signed-in user (skipped when apply_week1.mjs already made the same fix: marker below)
+const postDone = s.includes('// facts-ownership: the signed-in person');
+if (!postDone) {
 once(`      const { userId, key, value } = it || {};
       if (!userId || !key || !value) return res.status(400).json({ error: 'userId, key, value required' });`,
 `      const { key, value } = it || {};
@@ -59,6 +61,7 @@ once(`          userId: it.userId,
 once(`        const { userId = req.user?.id || 'unknown', key, value, type = null, time = null, rating = null } = it || {}; // ✅`,
 `        const { key, value, type = null, time = null, rating = null } = it || {};
         const userId = req.user?.id || (!isProd ? it?.userId : null) || 'unknown';`, 'POST /api/facts (memory branch)');
+}
 
 }
 

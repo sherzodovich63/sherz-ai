@@ -1,0 +1,16 @@
+// ── Custom voice clone (one per account; the network address is only a backup abuse signal) ──
+model VoiceClone {
+  id             String   @id @default(cuid())
+  userId         String   @unique          // one clone per person
+  ipHash         String                    // backup abuse signal (counted, not unique) — keyed hash, the raw IP is never stored
+  name           String
+  voiceId        String?                   // ElevenLabs voice id — server side only, never sent to the browser
+  status         String   @default("pending") // pending | ready
+  active         Boolean  @default(true)   // speak in this voice in live voice mode
+  consentVersion String                    // which consent text the person accepted
+  consentAt      DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([ipHash])
+}

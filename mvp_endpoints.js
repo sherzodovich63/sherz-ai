@@ -24,6 +24,7 @@ import { detectEmotion } from './nlu/detectEmotion.js';
 // ✅ LAB6: permission + policy adapt
 // Pathni o'zingda qayerda turganiga qarab moslashtir.
 import { applyBoundaryOutcomeToPolicy } from './proactive/boundary/boundaryIntelligence.js';
+import { resolveUserId } from './lib/requestUser.js';
 
 // ─────────────────────────────────────────────────────────────
 // ✅ LAB6 HELPERS (permission interception + reply marking)
@@ -272,7 +273,8 @@ export default function registerMvpEndpoints(app, prisma) {
         return res.status(400).json({ ok: false, error: 'message is required' });
       }
 
-      const userId = (body.userId || '').toString().trim() || 'LOCAL_USER';
+      const userId = resolveUserId(req, body.userId);
+      if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
       
       touchInteraction(userId);
       console.log("[touch] userId=", userId);
@@ -303,7 +305,8 @@ export default function registerMvpEndpoints(app, prisma) {
   // GET /api/chat/history?userId=LOCAL_USER&limit=80
   app.get('/api/chat/history', async (req, res) => {
     try {
-      const userId = (req.query.userId || 'LOCAL_USER').toString().trim() || 'LOCAL_USER';
+      const userId = resolveUserId(req, req.query.userId);
+      if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
       const limit = req.query.limit ?? 80;
       const cursor = req.query.cursor ? String(req.query.cursor) : null;
 
@@ -746,7 +749,8 @@ export default function registerMvpEndpoints(app, prisma) {
   // --- MEMORY CONTEXT DEBUG ---
   app.get('/debug/memory-context', async (req, res) => {
     try {
-      const userId = (req.query.userId || 'LOCAL_USER').toString();
+      const userId = resolveUserId(req, req.query.userId);
+      if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
       const text = (req.query.text || '').toString();
 
       const ctx = await getMemoryContextForUser(prisma, userId, text, {

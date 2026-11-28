@@ -20,6 +20,7 @@ import { googleLogin } from '../lib/googleLogin.js';
 import { NATIVE_STATE, isNativeState, nativeRedirectUrl, nativeHandoffHtml } from '../lib/nativeAuth.js'; // desktop / mobile apps
 import { resolveRedirect, resolveClientId, maskId, buildAuthUrl, frontendBase } from '../lib/googleOAuthConfig.js'; // ✅ one source of truth for the redirect_uri
 import { isGuestId } from '../lib/guestMerge.js';
+import { MIN_AGE, parseBirth, isOldEnough, clientIp, isLoginLocked, recordLoginFail, clearLoginFails, recordEvent, recentFailures, isSessionRevoked } from '../lib/security.js';   // account security: 13+, wrong-password lock, security log
 
 const googleClient = new OAuth2Client();
 async function verifyGoogleIdToken(credential) {
@@ -38,6 +39,9 @@ const RegisterSchema = z.object({
     .string()
     .min(8, 'Parol kamida 8 ta belgi bo\'lishi kerak')
     .max(128, 'Parol juda uzun'),
+  // 13+ : only the birth month and year are asked (never the exact day)
+  birthYear:  z.coerce.number().int('Tug\'ilgan yilni kiriting'),
+  birthMonth: z.coerce.number().int('Tug\'ilgan oyni kiriting').min(1).max(12),
 });
 
 const LoginSchema = z.object({
@@ -52,11 +56,13 @@ function safeUser(user) {
 }
 
 // ── Helper: build the JWT payload ──────────────────────────────
-function buildJwtPayload(user) {
+function buildJwtPayload(user, session = {}) {
   return {
     id:    user.id,
     email: user.email,
     name:  user.name,
+    ...(session.did ? { did: session.did } : {}),   // device + sign-in ids (set by POST /api/account/session) — they make "sign out this device" possible
+    ...(session.sid ? { sid: session.sid } : {}),
   };
 }
 
@@ -76,7 +82,15 @@ export function authRouter(prisma) {
       return res.status(400).json({ ok: false, errors });
     }
 
-    const { name, email, password } = parsed.data;
+    const { name, email, password, birthYear, birthMonth } = parsed.data;
+
+    // 13+ — checked before anything is stored
+    if (!parseBirth(birthYear, birthMonth)) {
+      return res.status(400).json({ ok: false, errors: ['Tug\'ilgan oy va yilni to\'g\'ri kiriting'] });
+    }
+    if (!isOldEnough(birthYear, birthMonth)) {
+      return res.status(403).json({ ok: false, code: 'underage', error: `SHERZ ${MIN_AGE} yosh va undan katta foydalanuvchilar uchun` });
+    }
 
     try {
       // 2. Check if email is already taken
@@ -93,8 +107,9 @@ export function authRouter(prisma) {
 
       // 4. Create user in DB
       const user = await prisma.user.create({
-        data: { name, email, passwordHash },
+        data: { name, email, passwordHash, birthYear, birthMonth, ageConfirmedAt: new Date() },
       });
+      recordEvent(prisma, user.id, 'signup', { req });
 
       // 5. Sign JWT
       const token = signJwt(buildJwtPayload(user));
@@ -125,6 +140,12 @@ export function authRouter(prisma) {
     }
 
     const { email, password } = parsed.data;
+    const ip = clientIp(req);
+
+    // Too many wrong passwords from this address for this email → wait a few minutes
+    if (isLoginLocked(email, ip)) {
+      return res.status(429).json({ ok: false, code: 'locked', error: 'Juda ko\'p urinish. 15 daqiqadan keyin qayta urinib ko\'ring' });
+    }
 
     try {
       // 2. Find user — always return same error for email OR password wrong
@@ -136,14 +157,24 @@ export function authRouter(prisma) {
       if (!user || !user.passwordHash) {
         // Run a dummy bcrypt compare to prevent timing attacks
         await bcrypt.compare(password, '$2b$12$invalidhashpaddingtopreventimingtim');
+        recordLoginFail(email, ip);
         return res.status(401).json(INVALID);
       }
 
       // 3. Compare password
       const valid = await bcrypt.compare(password, user.passwordHash);
       if (!valid) {
+        const n = recordLoginFail(email, ip);
+        recordEvent(prisma, user.id, 'login_failed', { req });
+        if (n === 5) recordEvent(prisma, user.id, 'login_locked', { req, alert: true });   // the owner is told: someone is guessing the password
         return res.status(401).json(INVALID);
       }
+
+      // Signed in. If wrong passwords were tried on this account just before, the owner is told.
+      clearLoginFails(email, ip);
+      const failed = await recentFailures(prisma, user.id);
+      if (failed >= 3) recordEvent(prisma, user.id, 'login_after_failures', { req, alert: true, meta: { failed } });
+      recordEvent(prisma, user.id, 'login', { req });
 
       // 4. Sign JWT
       const token = signJwt(buildJwtPayload(user));
@@ -217,9 +248,12 @@ export function authRouter(prisma) {
       if (!decoded || !decoded.id || String(decoded.id).startsWith('guest_')) {
         return res.status(403).json({ ok: false, error: 'Token yaroqsiz' });
       }
+      if (decoded.sid && isSessionRevoked(decoded.sid)) {          // this device was signed out remotely — no silent renewal
+        return res.status(401).json({ ok: false, error: 'Bu qurilmadan chiqilgan', code: 'session_revoked' });
+      }
       const user = await prisma.user.findUnique({ where: { id: decoded.id } });
       if (!user) return res.status(404).json({ ok: false, error: 'Foydalanuvchi topilmadi' });
-      const token = signJwt(buildJwtPayload(user), '30d');
+      const token = signJwt(buildJwtPayload(user, { did: decoded.did, sid: decoded.sid }), '30d');
       return res.json({ ok: true, token, user: safeUser(user) });
     } catch (err) {
       if (String(err?.message || '').startsWith('JWT_SECRET')) {
@@ -250,6 +284,8 @@ export function authRouter(prisma) {
         credential: req.body?.credential,
         guestId,
       });
+      const gid = body?.user?.id || body?.id;
+      if (status === 200 && gid) recordEvent(prisma, gid, 'google_login', { req });
       return res.status(status).json(body);
     } catch (err) {
       console.error('[auth/google] error:', err?.message || err);
@@ -348,6 +384,7 @@ export function authRouter(prisma) {
       // account's email has changed since last login. The email lookup only
       // exists to LINK an existing email/password account the first time
       // that same person logs in via Google.
+      let isNewUser = false;
       let user = await prisma.user.findUnique({ where: { googleId: profile.sub } });
 
       if (!user) {
@@ -368,6 +405,7 @@ export function authRouter(prisma) {
         });
       } else {
         // Genuinely new user
+        isNewUser = true;
         user = await prisma.user.create({
           data: {
             email:    profile.email,
@@ -380,6 +418,7 @@ export function authRouter(prisma) {
 
       // ── Step 4: Sign SHERZ JWT ────────────────────────────────
       const token = signJwt({ id: user.id, email: user.email, name: user.name });
+      recordEvent(prisma, user.id, isNewUser ? 'signup' : 'google_login', { req });
 
       // ── Step 5: Redirect to frontend with token ───────────────
       // The frontend catches ?token= on load and stores it in localStorage

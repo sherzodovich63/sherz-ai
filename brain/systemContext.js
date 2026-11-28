@@ -17,7 +17,10 @@
 import { getUserProfile, upsertUserProfile } from '../memory/userProfileRepo.js';
 import { getRelevantFacts, formatFactsForPrompt } from '../memory/memoryRag.js';
 import { loadProfileSummary, buildProfileSummaryBlock } from '../memory/profileSummary.js';
-import { buildCorePersonaBlock } from './corePersona.js'; // ✅ Core persona directive (pushback + protective tact)
+import { serveEarly } from '../lib/memory/voiceContext.js';   // batch: in-memory cache with a hard ceiling for spoken turns
+import { voiceFacts } from '../lib/memory/voiceFacts.js';
+import { buildCorePersonaBlock } from './corePersona.js';
+import { toneFor } from './tone.js'; // batch: emotion + tone adapter // ✅ Core persona directive (pushback + protective tact)
 import { composeSystemPrompt } from './workMode.js'; // ✅ Project → Work/Engineering mode
 
 /**
@@ -57,6 +60,7 @@ export async function buildFullSystemContext({
   userText,
   isTrivialGreeting = false,
   workMode = null,   // { projectName, description } when the user is inside a Project → Work/Engineering mode
+  voice = false,   // batch: a spoken turn → memory lookups get a hard ceiling (VOICE_MEMORY_CEILING_MS, default 200)
   deps,
 }) {
   const {
@@ -72,12 +76,34 @@ export async function buildFullSystemContext({
     buildResponseInstruction,
     friendBrainState,
   } = deps;
+  // voice-speed: these reads do not depend on each other — start them now instead of one after another
+  const __early = {
+    profile: Promise.resolve().then(() => getUserProfile(prisma, userId)),
+    emotion: Promise.resolve().then(() => getEmotionSummary(prisma, userId, 7)),
+  };
+  __early.profile.catch(() => {}); __early.emotion.catch(() => {});
+  if (prisma && userId && !isTrivialGreeting) {
+    __early.facts = Promise.resolve().then(() => getRelevantFacts({
+        userId,
+        query: userText,
+        prisma,
+        topK: 6,
+        scope: workMode ? 'work' : 'companion',   // a Work Space chat and the personal thread keep their own conversation summaries
+      }));
+    __early.summary = Promise.resolve().then(() => loadProfileSummary(prisma, userId));
+    __early.facts.catch(() => {}); __early.summary.catch(() => {});
+    if (voice) {   // batch: never wait longer than the ceiling for memory; fall back to this person's last known values
+      __early.facts = voiceFacts({ prisma, userId, query: userText, semantic: __early.facts });   // batch v2: snapshot (pinned + keyword + recent) + semantic search when it is quick
+      __early.summary = serveEarly(`summary:${userId}`, __early.summary, { fallback: '', shortcut: true });
+    }
+  }
+
 
   // ✅ FAZA 4: userProfile read + upsert
   let userProfile = null;
   try {
     const patch = extractNameAndStyle(userText);
-    userProfile = await getUserProfile(prisma, userId);
+    userProfile = await __early.profile;
 
     if (patch && Object.keys(patch).length > 0) {
       userProfile = await upsertUserProfile(prisma, userId, patch);
@@ -93,7 +119,7 @@ export async function buildFullSystemContext({
 
   // ✅ 3.1) EmotionLog'ni DB'ga yozib qo'yamiz
   try {
-    await writeEmotionLog(prisma, { userId, emotion: userEmotion });
+    Promise.resolve(writeEmotionLog(prisma, { userId, emotion: userEmotion })).catch((e) => console.warn('⚠️ EmotionLog write skipped/error:', e?.message || e));   // voice-speed
   } catch (e) {
     console.warn('⚠️ EmotionLog write skipped/error:', e?.message || e);
   }
@@ -101,7 +127,7 @@ export async function buildFullSystemContext({
   // ✅ 3.2) 7 kunlik emotion history summary
   let emotionSummary = null;
   try {
-    emotionSummary = await getEmotionSummary(prisma, userId, 7);
+    emotionSummary = await __early.emotion;
   } catch (e) {
     console.warn('⚠️ EmotionSummary skipped/error:', e?.message || e);
   }
@@ -171,19 +197,19 @@ export async function buildFullSystemContext({
   let faza5MemoryBlock = '';
   try {
     if (prisma && userId && !isTrivialGreeting) {
-      const relevantFacts = await getRelevantFacts({
+      const relevantFacts = await (__early.facts || getRelevantFacts({
         userId,
         query: userText,
         prisma,
         topK: 6,
         scope: workMode ? 'work' : 'companion',   // a Work Space chat and the personal thread keep their own conversation summaries
-      });
+      }));
 
       const ragFactsText = formatFactsForPrompt(relevantFacts);
 
       let aiProfileSummary = '';
       try {
-        aiProfileSummary = await loadProfileSummary(prisma, userId);
+        aiProfileSummary = await (__early.summary || loadProfileSummary(prisma, userId));
       } catch (e) {
         aiProfileSummary = '';
       }
@@ -233,5 +259,9 @@ export async function buildFullSystemContext({
   // — that flag lived on the local faza5MemoryBlock variable before this
   // extraction, which no longer exists in brain.js's scope. Returning it
   // explicitly here closes that gap.
-  return { systemPrompt, userProfile, userEmotion, policy, ctx, emotionSummary, memoryInjected: !!faza5MemoryBlock };
+  // batch: emotion + tone — shapes length / pace / delivery of THIS reply, never the identity. Skipped inside Work mode.
+  const __voice = typeof voice !== 'undefined' && !!voice;
+  let tonePlan = null, finalPrompt = systemPrompt;
+  if (!workMode) { try { const t = toneFor(userId, userText || '', { voice: __voice }); tonePlan = t.plan; if (t.block) finalPrompt = systemPrompt + '\n\n' + t.block; } catch {} }
+  return { systemPrompt: finalPrompt, tonePlan, userProfile, userEmotion, policy, ctx, emotionSummary, memoryInjected: !!faza5MemoryBlock };
 }

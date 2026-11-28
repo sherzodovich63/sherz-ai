@@ -20,8 +20,10 @@
 // Also async (queries Prisma) — the caller MUST `await` it.
 
 import { PrismaClient } from '@prisma/client';
+import { prismaOptions, startWarmup } from '../lib/db/warm.js';
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(prismaOptions());   // batch: pooled Neon URL
+startWarmup(prisma);   // batch: keeps the Neon compute awake
 
 // trigger values per schema.prisma's ToneEvent comment:
 // "harsh_language" | "tension_dissolved" | "manual_reset" | "decay_timeout"

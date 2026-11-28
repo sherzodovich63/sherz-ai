@@ -14,7 +14,7 @@ test('uzbek: Cyrillic Uzbek becomes Latin Uzbek, Russian is left alone', () => {
   assert.equal(cyrillicToLatin('ЎЗБЕКИСТОН Шахар'), "O'ZBEKISTON Shaxar");
   assert.equal(normalizeTranscript('Привет, как дела?', 'russian'), 'Привет, как дела?');
   assert.equal(normalizeTranscript('Салом, нима гап', 'uzbek'), 'Salom, nima gap');
-  assert.equal(normalizeTranscript('Салом', 'russian'), 'Салом');                  // no Uzbek-only letters and not detected as Uzbek → untouched
+  assert.equal(normalizeTranscript('Привет', 'russian'), 'Привет');               // no Uzbek-only letters / words and not detected as Uzbek → untouched
   assert.equal(normalizeTranscript('Қалайсан', ''), 'Qalaysan');                    // Uzbek-only letter → certainly Uzbek
   assert.equal(normalizeTranscript('  hello   world ', 'en'), 'hello world');
   assert.equal(looksUzbekCyrillic('hello', 'uzbek'), false);
@@ -117,4 +117,11 @@ test('stt: a bad key (401) during the forced retry is not hidden — the fallbac
   const fetchImpl = async (u, o) => /elevenlabs/.test(u) ? (o.body.get('language_code') ? reply(401, { detail: { message: 'nope' } }) : reply(200, { text: 'x', language_code: 'aze' })) : reply(200, { text: 'salom', language: 'uzbek' });
   const out = await transcribe({ ...audio, provider: 'elevenlabs', fallback: 'openai', env: { ELEVENLABS_API_KEY: 'e', OPENAI_API_KEY: 'o' }, fetchImpl });
   assert.equal(out.provider, 'openai'); assert.equal(out.text, 'salom');
+});
+
+test('uzbek: a short greeting labelled Russian by the engine is still recognised as Uzbek and written in Latin', () => {
+  assert.equal(normalizeTranscript('Салом', 'rus'), 'Salom');
+  assert.equal(normalizeTranscript('Яхши, рахмат!', 'ru'), 'Yaxshi, rahmat!');   // (рахмат is written "rahmat" in Latin)
+  assert.equal(normalizeTranscript('Привет, как дела?', 'rus'), 'Привет, как дела?');          // real Russian is untouched
+  assert.equal(normalizeTranscript('Хорошо, спасибо', 'ru'), 'Хорошо, спасибо');
 });

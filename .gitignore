@@ -6,3 +6,13 @@ node_modules
 
 .vercel
 .env*
+# backups and one-off leftovers
+*.bak-*
+*.orig
+
+# never commit signing keys
+*.keystore
+*.jks
+*.p12
+*.pem
+keystore.properties

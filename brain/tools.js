@@ -1,9 +1,32 @@
 // src/brain/tools.js
 import dayjs from "dayjs";
+import { completeTodo } from "./todoService.js";
 
 const DEFAULT_TZ = process.env.DEFAULT_TZ || "Asia/Tashkent";
 
+const TODO_COMPLETE_SCHEMA = {
+  type: "function",
+  function: {
+    name: "todo_complete",
+    description:
+      "Marks one of the user's open todos as done (or back to not done). Call todo_list first and use the exact id from it. Never tell the user a todo is done unless this tool returned ok:true. Reply in the user's own language.",
+    parameters: {
+      type: "object",
+      properties: {
+        id: { type: "integer" },
+        done: { type: "boolean" },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+  },
+};
+
 export function getToolSchemas() {
+  return [...baseToolSchemas(), TODO_COMPLETE_SCHEMA];
+}
+
+function baseToolSchemas() {
   return [
     // ─────────────────────────────
     // 1) SERVER VAQTI
@@ -383,6 +406,23 @@ export async function executeTool(name, args, { userId, prisma }) {
     // ─────────────────────────────
     // 3) TODO RO‘YXATI
     // ─────────────────────────────
+    case "todo_complete": {
+      const id = Number(args?.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return { ok: false, name, error: "id is required for todo_complete (take it from todo_list)" };
+      }
+      try {
+        const todo = await completeTodo(prisma, userId, id, args?.done !== false);
+        return { ok: true, name, result: { id: todo.id, text: todo.text, done: todo.done } };
+      } catch (e) {
+        if (e?.message === "TODO_NOT_FOUND") {
+          return { ok: false, name, error: "TODO_NOT_FOUND: no such todo for this user. Call todo_list and use an id from it." };
+        }
+        if (e?.message === "USER_REQUIRED") return { ok: false, name, error: "USER_REQUIRED" };
+        throw e;
+      }
+    }
+
     case "todo_list": {
       const limit =
         typeof args?.limit === "number"

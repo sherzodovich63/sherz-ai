@@ -35,3 +35,11 @@ test('syncWeb: the real web app is copied and ready for the apps', () => {
   assert.match(html, /src="\/native\.js"/); assert.deepEqual(r.warn, []);
   fs.rmSync(OUT, { recursive: true, force: true });
 });
+
+test('injectConfig: --dev adds the runtime server override, normal builds do not', () => {
+  const h = '<!doctype html><html><head></head><body></body></html>';
+  assert.ok(!injectConfig(h, { api: 'https://a.example' }).includes('sherz_api_override'));
+  const d = injectConfig(h, { api: 'https://a.example', dev: true });
+  assert.ok(d.includes('sherz_api_override') && d.includes('SHERZ_DEV=true'));
+  assert.ok(d.indexOf('sherz_api_override') < d.indexOf('var A=window.SHERZ_API_URL'));
+});

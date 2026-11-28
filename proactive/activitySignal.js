@@ -18,8 +18,10 @@
 // undefined") rather than this one.
 
 import { PrismaClient } from '@prisma/client';
+import { prismaOptions, startWarmup } from '../lib/db/warm.js';
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(prismaOptions());   // batch: pooled Neon URL
+startWarmup(prisma);   // batch: keeps the Neon compute awake
 
 /**
  * Summarizes a user's recent ActivitySignal rows for the proactive engine's

@@ -1200,24 +1200,23 @@ html.platform-ios body {
     <!-- Topbar -->
     <header class="topbar">
       <div class="topbar-inner">
+        <button id="btnLeftPanel" class="btn-ghost nav-menu" type="button" title="Menu (chats)" aria-label="Menu" aria-expanded="false" aria-controls="leftPanel">
+          <svg class="nav-ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <span class="muted menu-label">Menu</span>
+        </button>
         <div class="brand">
           <div id="orbShell" class="s-idle" title="SHERZ"><canvas id="orbCanvas"></canvas></div>
           <div class="brand-name">SHERZ</div>
           <div id="modeBadge" class="mode-badge" hidden title="Companion — your personal thread"><span class="mb-ico" aria-hidden="true"></span><span id="modeBadgeText" class="mb-text">Companion</span></div>
         </div>
         <div class="top-actions">
-          <!-- NEW: Desktop panel toggles (UI buzilmaydi) -->
-          <button id="btnLeftPanel" class="btn-ghost" type="button" title="Menu (chats)" aria-expanded="false" aria-controls="leftPanel">
-            ≡ <span class="muted">Menu</span>
-          </button>
-
           <div id="statusPill" class="status-pill" title="SHERZ holati">
             <span id="statusDot" class="status-dot idle"></span>
             <span id="statusText">Here</span>
           </div>
 
           <button id="btnBrainPanel" class="btn-ghost" type="button" title="Brain" aria-label="Brain" aria-expanded="false" aria-controls="brainPanel">
-            <svg class="bb-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2.5"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M9 2.5v3M15 2.5v3M9 18.5v3M15 18.5v3M2.5 9h3M2.5 15h3M18.5 9h3M18.5 15h3"/></svg>
+            <img class="bb-img" src="/sherz-brain.png" alt="" width="28" height="28" decoding="async" draggable="false">
             <span class="bb-text">Brain</span><span id="brainLabel" class="bb-chev" aria-hidden="true">▸</span>
           </button>
         </div>
@@ -1324,6 +1323,30 @@ html.platform-ios body {
                 </div>
               </div>
 
+              <div class="hub-sec" id="hubWakeSec" hidden>
+                <h4 class="hub-h">Hands-free</h4>
+                <label class="hub-switch"><input type="checkbox" id="wakeOn"><span class="hub-switch-ui" aria-hidden="true"></span><span class="hub-switch-t">Wake word — say “SHERZ”</span></label>
+                <label class="hub-switch"><input type="checkbox" id="wakeHey"><span class="hub-switch-ui" aria-hidden="true"></span><span class="hub-switch-t">Require “Hey SHERZ”</span></label>
+                <div id="wakeNote" class="hub-note" role="status" aria-live="polite"></div>
+              </div>
+
+              <div class="hub-sec" id="hubCloneSec" hidden>
+                <h4 class="hub-h">My voice</h4>
+                <div id="cloneNew">
+                  <div class="hub-note">Upload a clear recording (30 seconds to 2 minutes) of one person speaking. SHERZ will speak in that voice.</div>
+                  <input type="text" id="cloneNameIn" class="hub-input" maxlength="40" placeholder="Voice name" aria-label="Voice name">
+                  <input type="file" id="cloneFile" class="hub-file" accept="audio/*" aria-label="Voice recording">
+                  <label class="hub-switch"><input type="checkbox" id="cloneConsent"><span class="hub-switch-ui" aria-hidden="true"></span><span class="hub-switch-t">This is my own voice, or the person speaking has clearly allowed me to use it. I will not use it to deceive anyone.</span></label>
+                  <button id="cloneCreate" class="btn" type="button" disabled>Create my voice</button>
+                </div>
+                <div id="cloneHave" hidden>
+                  <div class="hub-label"><span id="cloneName" data-no-i18n></span></div>
+                  <label class="hub-switch"><input type="checkbox" id="cloneActive"><span class="hub-switch-ui" aria-hidden="true"></span><span class="hub-switch-t">SHERZ speaks in this voice</span></label>
+                  <button id="cloneDelete" class="btn" type="button">Delete my voice</button>
+                </div>
+                <div id="cloneNote" class="hub-note" role="status" aria-live="polite"></div>
+              </div>
+
               <div class="hub-sec" id="hubProjectSec">
                 <button id="clear" class="btn" type="button" hidden>🗑 Delete this project</button>
               </div>
@@ -1418,7 +1441,7 @@ html.platform-ios body {
             <div class="bc-label">Shared learning</div>
             <div class="share-row">
               <div class="share-text"><span class="share-title"><b>Learn from other professionals</b><button id="shareInfoBtn" class="info-btn" type="button" aria-label="What is this?" aria-expanded="false" aria-controls="shareInfo">?</button></span></div>
-              <button id="shareToggle" class="share-switch" type="button" role="switch" aria-checked="false" aria-label="Learn from other professionals" disabled><span class="share-knob"></span></button>
+              <button id="shareToggle" class="share-switch" type="button" role="switch" aria-checked="false" aria-label="Learn from other professionals" aria-disabled="true"><span class="share-knob"></span></button>
             </div>
             <div id="shareInfo" class="info-pop" role="tooltip" hidden>Learn from verified solutions across all work spaces. When you confirm that an answer worked, only the anonymized method is shared — never your name, personal data, or private files. Off by default.</div>
             <div id="shareNote" class="share-note" role="status" aria-live="polite" hidden></div>
@@ -1718,6 +1741,7 @@ html.platform-ios body {
       getUserId: () => GUEST_ID,
       isAuthenticated: () => isAuthenticatedUser,
       ready: authReady,
+      setToken: (t) => { if (tokenUsable(t)) setUserToken(t); },   // account-security.js swaps in the token that names this device
     };
 
     // ✅ Sign out — forget the account and start a fresh guest.
@@ -1769,17 +1793,20 @@ html.platform-ios body {
       const sw = $('shareToggle'), note = $('shareNote'), wd = $('shareWithdraw'); if (!sw) return;
       const say = (t) => { if (!note) return; note.textContent = t || ''; note.hidden = !t; };
       const paint = (on) => { sw.setAttribute('aria-checked', on ? 'true' : 'false'); sw.classList.toggle('on', !!on); if (wd) wd.hidden = !on; };
+      const lock = (why) => { sw.setAttribute('aria-disabled', 'true'); paint(false); say(why); };       // looks off, but a tap answers (why it is off) and retries
       async function load(){
         await authReady;
-        if (!isAuthenticatedUser){ sw.disabled = true; paint(false); say('Sign in to take part.'); return; }
+        if (!isAuthenticatedUser){ lock('Sign in to take part.'); return; }
         try{
           const r = await fetchWithAuth(apiUrl('/api/solutions/settings')); const d = await r.json().catch(() => ({}));
-          if (!r.ok || !d.ok){ sw.disabled = true; paint(false); say(''); return; }
-          if (!d.available){ sw.disabled = true; paint(false); say('Not available yet on this server.'); return; }
-          sw.disabled = false; paint(!!d.enabled); say('');
-        }catch(e){ sw.disabled = true; paint(false); }
+          if (!r.ok || !d.ok){ lock('Could not load this setting. Tap to try again.'); return; }
+          if (!d.available){ lock('Not available yet on this server.'); return; }
+          sw.removeAttribute('aria-disabled'); paint(!!d.enabled); say('');
+        }catch(e){ lock('Can’t reach the server right now. Tap to try again.'); }
       }
+      window.addEventListener('sherz:online', load); window.addEventListener('sherz:resume', load);
       sw.addEventListener('click', async () => {
+        if (sw.getAttribute('aria-disabled') === 'true'){ await load(); return; }
         const want = sw.getAttribute('aria-checked') !== 'true'; sw.disabled = true;
         try{
           const r = await fetchWithAuth(apiUrl('/api/solutions/settings'), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ enabled: want }) });
@@ -1912,9 +1939,13 @@ html.platform-ios body {
     })();
 
     (function onboarding(){   // first-run welcome: optional name (saved as a memory) → Companion or Work Space; shown once
-      const FLAG = 'sherz_onboarded';
+      const FLAG = 'sherz_onboarded', PEND = 'sherz_pending_name';
       const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
       const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+      const postName = (v) => fetchWithAuth(apiUrl('/api/facts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: GUEST_ID, key: 'Name', value: v }) })
+        .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); try { localStorage.removeItem(PEND); } catch {} window.__sherzMemRefresh && window.__sherzMemRefresh(); });
+      const flushName = () => { const p = get(PEND); if (p) postName(p).catch(() => {}); };      // a name typed while the server was unreachable is saved when it comes back
+      window.addEventListener('sherz:online', flushName); window.addEventListener('sherz:resume', flushName); setTimeout(flushName, 5000);
       if (get(FLAG)) return;
       // a brand-new sign-up (token or guest thread only) still gets the welcome; only a real saved thread counts as "already uses SHERZ"
       let used = false;
@@ -1924,17 +1955,33 @@ html.platform-ios body {
       const ov = document.getElementById('obOverlay'); if (!ov) return;
       const q = (id) => document.getElementById(id), s1 = q('obStep1'), s2 = q('obStep2'), inp = q('obName');
       const done = () => { set(FLAG, '1'); ov.hidden = true; document.removeEventListener('keydown', onKey, true); };
-      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); } };
+      const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (!s1.hidden) return; done(); } };   // the first step (age) cannot be dismissed
       const saveName = () => {
         const v = inp.value.replace(/\s+/g, ' ').trim().slice(0, 40); if (!v) return;
-        try { fetchWithAuth(apiUrl('/api/facts'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: GUEST_ID, key: 'Name', value: v }) }).then(() => window.__sherzMemRefresh && window.__sherzMemRefresh()).catch(() => {}); } catch {}
+        set(PEND, v); try { postName(v).catch(() => {}); } catch {}
       };
-      const toStep2 = () => { saveName(); s1.hidden = true; s2.hidden = false; q('obCompanion').focus(); };
-      q('obNext').addEventListener('click', toStep2);
-      q('obSkip1').addEventListener('click', () => { inp.value = ''; toStep2(); });
+      const Age = window.SherzAge, mSel = q('obMonth'), ySel = q('obYear'), nextBtn = q('obNext');      // birth month + year (13+) — from account-security.js
+      if (Age) { Age.fill(mSel, ySel); const sync = () => { nextBtn.disabled = !Age.read(mSel, ySel); }; mSel.addEventListener('change', sync); ySel.addEventListener('change', sync); sync(); }
+      else { mSel.hidden = ySel.hidden = true; }                                                         // that file did not load: do not trap the person on this screen
+      const toStep2 = () => {
+        if (Age) {
+          const b = Age.read(mSel, ySel); if (!b) return;
+          if (!Age.oldEnough(b.year, b.month)) { done(); Age.block(); return; }                         // under 13: nothing is saved, the app is closed
+          Age.store(b);
+        }
+        saveName(); s1.hidden = true; s2.hidden = false; q('obCompanion').focus();
+      };
+      nextBtn.addEventListener('click', toStep2);
       inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); toStep2(); } });
       q('obCompanion').addEventListener('click', () => { done(); const m = document.getElementById('msg') || document.querySelector('textarea'); m && m.focus(); });
-      q('obWork').addEventListener('click', () => { done(); const h = document.getElementById('hubCard'); h && h.click(); });
+      q('obWork').addEventListener('click', () => {
+        done();
+        const open = () => { const h = document.getElementById('hubCard'); h && h.click(); };
+        const hub = document.getElementById('spaceHub');
+        if (hub && !hub.hidden) { open(); return; }
+        if (window.__sherzHeal) window.__sherzHeal();                                // the Work Space card is not on screen yet (server asleep): load it, then open it
+        let n = 0; const t = setInterval(() => { const x = document.getElementById('spaceHub'); if ((x && !x.hidden) || ++n > 20) { clearInterval(t); if (x && !x.hidden) open(); } }, 500);
+      });
       q('obSkip2').addEventListener('click', done);
       setTimeout(() => { if (get(FLAG)) return; ov.hidden = false; document.addEventListener('keydown', onKey, true); inp.focus(); }, 900);
       };
@@ -3073,6 +3120,7 @@ html.platform-ios body {
       }catch(_){}
     }
 
+    function __t(k, v){ try { return window.SherzI18n ? window.SherzI18n.t(k, v) : String(k).replace(/\{(\d)\}/g, (_, i) => (v && v[+i]) ?? ''); } catch (e) { return k; } }
     function addError(text){
       const wrap = document.createElement('div');
       wrap.className = 'bubble ai stable'; // ✅ stable
@@ -4088,7 +4136,7 @@ html.platform-ios body {
 
       if (!r.ok || !data.ok){
         setStatus('idle');
-        addError('Ovozni matnga aylantirib bo‘lmadi: ' + (data.error || `HTTP ${r.status}`));
+        addError(__t('Couldn’t turn your voice into text: {0}', [data.error || `HTTP ${r.status}`]));
         return;
       }
 
@@ -4104,7 +4152,7 @@ html.platform-ios body {
       if (e.name === 'AbortError'){ return; }     // cancelled on purpose — voiceReset already cleaned up
       transcribing = false; sttAbort = null;
       setStatus('idle');
-      addError('Ovozni yuborishda xato: ' + e.message);
+      addError(e && e.name === 'TypeError' ? __t('Can’t reach the server. Check the connection and try again.') : __t('Couldn’t send your voice: {0}', [e.message]));
     }
   }
 
@@ -4124,7 +4172,14 @@ html.platform-ios body {
     let sse = null;
     let sseUserId = null;
 
+    let sseTimer = null;       // pending reconnect
+    let sseGen = 0;            // bumps on every connect/close → stale callbacks do nothing
+    let sseBackoff = 1000;
+    const sseSeen = new Set(); // message ids already shown (a reconnect must not repeat a reminder)
+
     function closeSSE(){
+      sseGen++;
+      clearTimeout(sseTimer); sseTimer = null;
       try { if (sse) sse.close(); } catch {}
       sse = null;
       sseUserId = null;
@@ -4344,20 +4399,47 @@ function hideProactiveReturnToast(){
       if (wasScrolledUp) showProactiveReturnToast();
     }
 
-    function connectSSE(userId){
+    // The stream is authenticated: we ask for a one-time ticket (normal signed-in request) and
+    // open the stream with it. The server decides WHOSE stream it is — never the client.
+    // A ticket works once, so a dropped connection gets a fresh ticket instead of EventSource's own retry.
+    async function connectSSE(userId){
       const uid = String(userId || '').trim();
       if (!uid) return;
-      if (sse && sseUserId === uid) return;
+      if (sseUserId === uid) return;   // already connected / connecting / waiting to retry
 
       closeSSE();
       sseUserId = uid;
+      const gen = sseGen;
+
+      const retry = () => {
+        if (gen !== sseGen) return;
+        try { if (sse) sse.close(); } catch {}
+        sse = null;
+        clearTimeout(sseTimer);
+        sseTimer = setTimeout(() => { if (gen === sseGen) { sseUserId = null; connectSSE(uid); } }, sseBackoff);
+        sseBackoff = Math.min(sseBackoff * 2, 30000);
+      };
 
       try{
-        sse = new EventSource(apiUrl(`/api/stream?userId=${encodeURIComponent(uid)}`));
+        const tr = await fetchWithAuth(apiUrl('/api/stream/ticket'), { method: 'POST' });
+        if (gen !== sseGen) return;                       // user switched / closed while we waited
+        const tj = tr.ok ? await tr.json().catch(() => null) : null;
+        if (gen !== sseGen) return;
+        if (!tj || !tj.ticket) return retry();
+
+        sse = new EventSource(apiUrl(`/api/stream?ticket=${encodeURIComponent(tj.ticket)}`));
+
+        sse.addEventListener('open', () => { sseBackoff = 1000; });
 
         sse.addEventListener('message', (e) => {
           try{
             const msg = JSON.parse(e.data || '{}');
+            if (msg.id != null) {
+              const key = String(msg.id);
+              if (sseSeen.has(key)) return;
+              sseSeen.add(key);
+              if (sseSeen.size > 300) sseSeen.delete(sseSeen.values().next().value);
+            }
             const role = msg.role || 'assistant';
             const content = msg.content ?? msg.text ?? '';
             const isPro = Boolean(msg?.meta?.proactive);
@@ -4378,11 +4460,12 @@ function hideProactiveReturnToast(){
         });
 
         sse.addEventListener('ping', () => {});
-        sse.onerror = () => {};
-        console.log('✅ SSE connected:', uid);
+        // The ticket is spent, so a plain auto-retry would be refused: reconnect with a new one.
+        sse.onerror = () => { if (sse && sse.readyState !== 1) retry(); };
+        console.log('✅ SSE connected');
       }catch(err){
         console.error('SSE connect failed:', err);
-        closeSSE();
+        retry();
       }
     }
 
@@ -4402,6 +4485,7 @@ function hideProactiveReturnToast(){
     let historyCursor = null, historyHasMore = false, historyLoading = false, historyRetryAt = 0;
     let currentConvId = null;      // null = a brand-new chat that has no messages yet
     let convSupported = true;      // false → server has no /api/conversations yet: behave like the old single thread
+    let convNetErr = false, initTry = 0, initTimer = 0;   // convNetErr: the server did not answer (not the same as "old server") → retry by itself
     // Per-conversation memory of what the server already sent: switching Companion ↔ a Work Space repaints instantly
     // (then a quiet background sync adds anything new). Only the newest HIST_CACHE_MAX messages of a thread are kept.
     const histCache = new Map();             // convId → { msgs:[{id,role,text,ts}], cursor, hasMore }
@@ -4557,7 +4641,7 @@ function hideProactiveReturnToast(){
     let renamingId = null, confirmDeleteId = null;
     let activeTurnAbort = null;
     let refreshTimer = null, searchSeq = 0;
-    let spaces = [], spaceMeta = { categories: [], styles: [], icons: [], colors: [], aiGenerator: false }, spacesSupported = true, editingSpace = null, skillEditId = null, spaceSkills = [], spaceNeedsPick = false, pickShown = false, addingRoleTo = null;
+    let spaces = [], spaceMeta = { categories: [], styles: [], icons: [], colors: [], aiGenerator: false }, spacesSupported = true, spacesError = false, editingSpace = null, skillEditId = null, spaceSkills = [], spaceNeedsPick = false, pickShown = false, addingRoleTo = null;
     const drafts = new Map();       // unsent text per conversation, restored when you come back
     const convKey = () => 'sherz_conv_' + (GUEST_ID || '');
     const qUser = () => 'userId=' + encodeURIComponent(GUEST_ID || '');
@@ -4595,10 +4679,10 @@ function hideProactiveReturnToast(){
     async function refreshConversations(){
       try{
         const r = await convFetch('/api/conversations');
-        if (r.status === 404){ convSupported = false; convs = []; currentConvId = null; applyMode(); renderConvList(); return false; }
+        if (r.status === 404){ convNetErr = false; convSupported = false; convs = []; currentConvId = null; applyMode(); renderConvList(); return false; }
         const d = await r.json().catch(() => null);
         if (!r.ok || !d || !d.ok) throw new Error('HTTP ' + r.status);
-        convs = d.conversations || [];
+        convNetErr = false; convs = d.conversations || [];
         if (!companionConv()){                      // an older server without the Companion/Projects model
           convSupported = false; convs = []; currentConvId = null; applyMode(); renderConvList(); return false;
         }
@@ -4609,7 +4693,8 @@ function hideProactiveReturnToast(){
         return true;
       }catch(e){
         console.warn('[menu] could not load conversations:', e.message);
-        menuNotice('Couldn’t load your workspace. Check the connection.');
+        convNetErr = true; if (!initTry) menuNotice('Couldn’t load your workspace. Check the connection.');
+        spacesError = true; try { renderSpaces(); } catch (x) {}                       // the Work Space card stays on screen, saying why, instead of disappearing
         return false;
       }
     }
@@ -4617,13 +4702,23 @@ function hideProactiveReturnToast(){
 
     async function initConversations(){
       await refreshConversations();
-      if (!convSupported || !companionConv()){ currentConvId = null; return; }   // list failed (e.g. server 500) → no crash, retry on next refresh
+      if (!convSupported || !companionConv()){ currentConvId = null; if (convNetErr) scheduleInitRetry(); return; }   // list failed (server asleep / unreachable) → try again soon, 2.5 s, 4 s, 6.4 s … up to 30 s
       let saved = null;
       try{ saved = localStorage.getItem(convKey()); }catch(e){}
       currentConvId = (saved && convs.some(c => c.id === saved)) ? saved : companionConv().id;
       applyMode(); renderConvList();
-      refreshSpaces();
+      initTry = 0; refreshSpaces();
     }
+    function scheduleInitRetry(){
+      clearTimeout(initTimer); if (initTry >= 14) return;
+      initTimer = setTimeout(() => { initTry++; initConversations(); }, Math.min(30000, Math.round(2500 * Math.pow(1.6, initTry))));
+    }
+    function healNow(){                                                                // the connection came back (online / resumed / server answered): load what is missing now
+      clearTimeout(initTimer); initTry = 0;
+      if (convNetErr || !companionConv()) initConversations(); else if (spacesError) refreshSpaces();
+    }
+    window.__sherzHeal = healNow;
+    window.addEventListener('sherz:online', healNow); window.addEventListener('sherz:resume', healNow);
 
     // the server tells us which conversation a turn landed in
     function adoptConversation(id){
@@ -4635,6 +4730,46 @@ function hideProactiveReturnToast(){
       }
       refreshConversationsSoon();
     }
+
+    // ── Voice mode bridge (public/voice-mode.js): the few things the live-voice screen needs from this page ──
+    window.__sherzVoiceBridge = {
+      apiUrl, authReady, getToken: currentToken,
+      getConvId: () => currentConvId,
+      lang: () => (window.SherzI18n && window.SherzI18n.lang) || 'uz',
+      viewing: (id) => (id ? currentConvId === id : !currentConvId),          // is the thread the voice session belongs to the one on screen?
+      threadLabel: () => { try{ return ($('modeBadgeText') && $('modeBadgeText').textContent) || 'Companion'; }catch(e){ return 'Companion'; } },
+      // after a voice session: the saved messages of that thread replace the live bubbles (real ids → select / delete work, nothing doubled)
+      refresh: async (id) => {
+        try{
+          histCache.delete(id);                                         // stale now; the next open of that thread repaints from the server
+          if (!id || currentConvId !== id) return;
+          const qs = new URLSearchParams({ limit: String(HISTORY_PAGE), userId: String(GUEST_ID || '') });
+          if (convSupported) qs.set('conversationId', id);
+          const r = await fetchWithAuth(apiUrl('/api/chat/history?' + qs.toString()));
+          if (!r.ok) return;
+          const d = await r.json().catch(() => null);
+          if (!d || !d.ok || !Array.isArray(d.messages) || currentConvId !== id) return;
+          const inFeed = new Set(Array.from(feed.querySelectorAll('[data-mid]')).map(el => el.dataset.mid));
+          const fresh = d.messages.filter(m => !inFeed.has(m.id));
+          if (!fresh.length) return;                                    // nothing saved (yet) → keep what is on screen
+          const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 200;
+          feed.querySelectorAll('.bubble.voice-turn:not([data-mid])').forEach(el => el.remove());
+          const frag = document.createDocumentFragment();
+          for (const m of fresh) frag.appendChild(histBubble(m.role, m.text, m.ts, m.id));
+          feed.appendChild(frag);
+          if (atBottom){ feed.style.scrollBehavior = 'auto'; feed.scrollTop = feed.scrollHeight; }
+        }catch(e){ console.warn('[voice] transcript sync failed (non-fatal):', e && e.message); }
+      },
+      adopt: (id) => { try{ histCache.delete(currentConvId); adoptConversation(id); histCache.delete(currentConvId); }catch(e){} },
+      addUser: (text) => { addUser(text); const b = feed.lastElementChild; if (b) b.classList.add('voice-turn'); return b; },
+      addAi: () => {                                                // one SHERZ bubble that grows sentence by sentence as the reply is spoken
+        const wrap = document.createElement('div'); wrap.className = 'bubble ai stable voice-turn'; wrap._raw = '';
+        const body = document.createElement('div'); wrap.appendChild(body);
+        const time = document.createElement('span'); time.className = 'time'; time.textContent = fmtTime(); wrap.appendChild(time);
+        feed.appendChild(wrap); feed.scrollTop = feed.scrollHeight;
+        return { el: wrap, set(text){ wrap._raw = String(text || ''); body.innerHTML = renderLiteMd(wrap._raw); feed.scrollTop = feed.scrollHeight; } };
+      },
+    };
 
     function closeMenuOnMobile(){
       if (!window.matchMedia('(min-width:1101px)').matches) window.__closeSidePanels && window.__closeSidePanels();
@@ -4925,15 +5060,15 @@ function hideProactiveReturnToast(){
     async function refreshSpaces(){
       try{
         const r = await convFetch('/api/spaces');
-        if (r.status === 404 || r.status === 503){ spacesSupported = false; spaces = []; renderSpaces(); return false; }
+        if (r.status === 404 || r.status === 503){ spacesSupported = false; spacesError = false; spaces = []; renderSpaces(); return false; }
         const d = await r.json().catch(() => null);
         if (!r.ok || !d || !d.ok) throw new Error('HTTP ' + r.status);
-        spacesSupported = true; spaces = d.spaces || []; spaceNeedsPick = !!d.needsPick;
+        spacesSupported = true; spacesError = false; spaces = d.spaces || []; spaceNeedsPick = !!d.needsPick;
         spaceMeta = { categories: d.categories || [], styles: d.styles || [], icons: d.icons || [], colors: d.colors || [], aiGenerator: !!d.aiGenerator };
         renderSpaces();
         if (spaceNeedsPick && !pickShown){ pickShown = true; openPickModal(); }       // an older account with several Spaces: choose one (once per visit)
         return true;
-      }catch(e){ console.warn('[spaces] load failed:', e.message); return false; }
+      }catch(e){ console.warn('[spaces] load failed:', e.message); spacesError = true; renderSpaces(); return false; }
     }
 
     // ── sidebar: the Space Hub (a profile switcher, deliberately unlike the Projects list) ──
@@ -4954,6 +5089,11 @@ function hideProactiveReturnToast(){
       const hub = $('spaceHub'); if (!hub) return;
       const show = spacesSupported && convSupported; hub.hidden = !show;
       if (!show) return;
+      if (spacesError && !spaces.length){                                              // the server did not answer (not "unsupported"): keep the card, say so, retry on tap / by itself
+        $('spaceCount').textContent = '–'; $('hubCard').className = 'hub-card'; $('hubAvatar').textContent = '✦';
+        $('hubName').textContent = 'Work Space'; $('hubSub').textContent = 'Can’t reach the server — tap to retry'; $('hubActions').hidden = true;
+        return;
+      }
       const one = spaces.length === 1 ? spaces[0] : null;                               // ONE Work Space per user; the list below shows its ROLES (max 2)
       $('spaceCount').textContent = one ? one.roles.length + '/2' : String(spaces.length);
       const cur = spaceOfConv(currentSpaceConv()) || one;
@@ -5277,7 +5417,7 @@ function hideProactiveReturnToast(){
     $('pkLater')?.addEventListener('click', closePickModal);
     $('pickModal')?.addEventListener('keydown', (e) => { if (e.key === 'Escape'){ e.stopPropagation(); closePickModal(); } });
 
-    $('hubCard')?.addEventListener('click', () => { if (!spaces.length){ openSpaceSheet(null); return; } hubMenu($('spaceMenu').hidden); });   // no Space yet → the card itself opens the creator
+    $('hubCard')?.addEventListener('click', () => { if (spacesError){ healNow(); return; } if (!spaces.length){ openSpaceSheet(null); return; } hubMenu($('spaceMenu').hidden); });   // no Space yet → the card itself opens the creator
     const myWorkSpace = () => spaceOfConv(currentSpaceConv()) || (spaces.length === 1 ? spaces[0] : null);
     $('hubSkills')?.addEventListener('click', () => { const s = myWorkSpace(); if (s) openSpaceSheet(s, 'skills'); });
     $('hubEdit')?.addEventListener('click', () => { const s = myWorkSpace(); if (s) openSpaceSheet(s, 'profile'); });
@@ -5476,17 +5616,48 @@ function hideProactiveReturnToast(){
     applyAccent(lsGet('sherz_accent', 'auto'));
 
     // server status (public /health)
+    let pingTimer = 0, pingFails = 0;
     async function pingServer(){
       const box = $('menuServer'), txt = $('menuServerText'); if (!box || !txt) return;
-      let state = 'down';
+      clearTimeout(pingTimer);
+      let state = 'down', why = '';
       try{
-        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 6000);
+        const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 10000);        // a server that was asleep needs a while to wake
         const r = await fetch(apiUrl('/health'), { cache: 'no-store', signal: ctrl.signal });
         clearTimeout(t);
         state = r.ok ? 'up' : 'down';
-      }catch(e){ state = 'down'; }
+        if (!r.ok) why = 'HTTP ' + r.status;
+      }catch(e){
+        state = 'down'; why = (e && e.name === 'AbortError') ? 'timeout' : 'blocked';
+        if (window.SHERZ_NATIVE){            // tell "address not reachable" from "reachable but refused": a no-cors request only fails when there is no network path at all
+          try{
+            const c2 = new AbortController(); const t2 = setTimeout(() => c2.abort(), 8000);
+            await fetch(apiUrl('/health'), { mode: 'no-cors', cache: 'no-store', signal: c2.signal }); clearTimeout(t2);
+            why = 'reachable, blocked by CORS';
+          }catch(e2){ why = (e2 && e2.name === 'AbortError') ? 'timeout' : 'no route to server'; }
+        }
+      }
+      const was = box.dataset.state;
       box.dataset.state = state;
-      txt.textContent = state === 'up' ? 'Server · active' : 'Server · unreachable';
+      let host = ''; if (window.SHERZ_NATIVE){ try{ host = new URL(apiUrl('/')).host; }catch(e){} }
+      txt.textContent = state === 'up' ? 'Server · active' : 'Server · unreachable' + (host ? ' (' + host + ')' : '') + (why && window.SHERZ_DEV ? ' — ' + why : '');
+      if (state === 'up'){ pingFails = 0; if (was === 'down') healNow(); }
+      else if (++pingFails <= 12) pingTimer = setTimeout(pingServer, Math.min(15000, 3000 + pingFails * 1500));   // look again soon, not only every 30 s
+    }
+    if (window.SHERZ_DEV && $('menuServer')){            // test builds: tap the Server line to point the app at a new tunnel / server address
+      const mb = $('menuServer'); mb.style.cursor = 'pointer';
+      mb.addEventListener('click', () => {
+        let cur = ''; try{ cur = new URL(apiUrl('/')).origin; }catch(e){}
+        const v = prompt('Server address (https://…) — empty = built-in default', cur);
+        if (v === null) return;
+        try{
+          const u = v.trim().replace(/\/+$/, '');
+          if (!u) localStorage.removeItem('sherz_api_override');
+          else if (/^https?:\/\/[^\s/]+/.test(u)) localStorage.setItem('sherz_api_override', u);
+          else { alert('Address must start with https://'); return; }
+        }catch(e){}
+        location.reload();
+      });
     }
     pingServer();
     setInterval(() => { if (!document.hidden) pingServer(); }, 30000);
@@ -5886,6 +6057,11 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
 
   <script src="/i18n.js" defer></script>
   <script src="/native.js" defer></script>
+  <script src="/wake-match.js" defer></script>
+  <script src="/wake-word.js" defer></script>
+  <script src="/voice-mode.js" defer></script>
+  <script src="/voice-clone.js" defer></script>
+  <script src="/account-security.js" defer></script>
   <script src="/script.js" defer></script>
 <!-- SHERZ AI YURAGI — CYBER ORB + LOGO DYNAMIC CONTROLLER -->
 <script>
@@ -6146,13 +6322,17 @@ shell.addEventListener('click', () => {
   <div id="obOverlay" class="ob-overlay" role="dialog" aria-modal="true" aria-labelledby="obTitle" hidden>
     <div class="ob-card">
       <div id="obStep1" class="ob-step">
-        <div class="ob-logo" aria-hidden="true"><img src="/sherz-icon.svg" alt="" width="44" height="44"></div>
+        <div class="ob-logo" aria-hidden="true"><img src="/sherz-logo.png" alt="" width="44" height="44" style="border-radius:12px"></div>
         <h2 id="obTitle" class="ob-title">Welcome to SHERZ</h2>
         <p class="ob-text">I’m here to think with you, remember what matters and help you get things done. What should I call you?</p>
         <input id="obName" class="ob-input" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Your name (optional)">
+        <p class="ob-text ob-age-t">Your birth month and year. SHERZ is for people aged 13 and over. We never ask for the exact day.</p>
+        <div class="ob-age">
+          <select id="obMonth" class="ob-input" aria-label="Month"></select>
+          <select id="obYear" class="ob-input" aria-label="Year"></select>
+        </div>
         <div class="ob-actions">
           <button id="obNext" class="ob-btn ob-primary" type="button">Continue</button>
-          <button id="obSkip1" class="ob-btn ob-ghost" type="button">Skip</button>
         </div>
       </div>
       <div id="obStep2" class="ob-step" hidden>

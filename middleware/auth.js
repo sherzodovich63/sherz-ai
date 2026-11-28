@@ -7,6 +7,7 @@
 // optionalAuth       → same but never blocks — req.user may be null
 // ─────────────────────────────────────────────────────────────────
 import jwt from 'jsonwebtoken';
+import { isSessionRevoked } from '../lib/security.js';   // "sign out this device" — a signed-out session stops working
 
 function getSecret() {
   const secret = process.env.JWT_SECRET;
@@ -42,6 +43,9 @@ export function authRequired(req, res, next) {
   const token = authHeader.slice(7); // remove "Bearer "
   try {
     const decoded = jwt.verify(token, getSecret());
+    if (decoded.sid && isSessionRevoked(decoded.sid)) {
+      return res.status(401).json({ ok: false, error: 'Bu qurilmadan chiqilgan', code: 'session_revoked' });   // this device was signed out
+    }
     req.user = decoded; // { id, email, iat, exp, ... }
     next();
   } catch (err) {
@@ -71,7 +75,8 @@ export function optionalAuth(req, _res, next) {
     return next();
   }
   try {
-    req.user = jwt.verify(authHeader.slice(7), getSecret());
+    const d = jwt.verify(authHeader.slice(7), getSecret());
+    req.user = (d.sid && isSessionRevoked(d.sid)) ? null : d;
   } catch {
     req.user = null;
   }

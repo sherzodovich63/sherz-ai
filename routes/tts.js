@@ -11,7 +11,7 @@
 
 import { Router }         from 'express';
 import { z }              from 'zod';
-import rateLimit          from 'express-rate-limit';
+import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { streamTTS, pingElevenLabs, sanitizeForSpeech } from '../services/tts.js';
 
 // ── TTS-specific rate limiter ──────────────────────────────────────────────
@@ -20,7 +20,7 @@ import { streamTTS, pingElevenLabs, sanitizeForSpeech } from '../services/tts.js
 const ttsLimiter = rateLimit({
   windowMs:          60 * 1000,
   max:               40,
-  keyGenerator:      (req) => req.user?.id || req.ip,
+    keyGenerator:      (req) => req.user?.id || ipKeyGenerator(req.ip),
   standardHeaders:   true,
   legacyHeaders:     false,
   handler: (_req, res) => res.status(429).json({

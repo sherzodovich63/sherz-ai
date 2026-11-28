@@ -39,6 +39,7 @@ import { cleanupRateLimitBuckets } from './services/rateLimiter.js';
 import { memoryRoute } from './routes/memory.js';
 import { purgeStaleGuests } from './lib/guestMerge.js';
 import { fetchPage, fetchContextForLLM } from './lib/chatHistory.js'; // ✅ endless-thread: cursor pagination + latest-N LLM context
+import { prismaOptions, startWarmup } from './lib/db/warm.js';
 // ───────── Common setup ─────────
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -133,7 +134,8 @@ app.use((req, _res, next) => {
 });
 
 // ───────── Prisma & Safe storage fallback ─────────
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(prismaOptions());   // batch: pooled Neon URL
+startWarmup(prisma);   // batch: keeps the Neon compute awake
 
 const MEM = { reminders: [], facts: [] }; // RAM fallback
 

@@ -42,12 +42,17 @@ export async function listTodos(
  * Todo ni bajarildi deb belgilash
  */
 export async function completeTodo(prisma, userId, id, done = true) {
-  const todo = await prisma.todo.update({
-    where: { id }, // id unique
+  // Ownership is part of the query itself: only this user's row can change.
+  // (Without userId, Prisma drops the filter and would touch anyone's row.)
+  if (!userId) throw new Error('USER_REQUIRED');
+
+  const result = await prisma.todo.updateMany({
+    where: { id, userId },
     data: { done },
   });
+  if (result.count === 0) throw new Error('TODO_NOT_FOUND'); // missing OR someone else's: same answer
 
-  return todo;
+  return prisma.todo.findFirst({ where: { id, userId } });
 }
 
 /**
@@ -59,12 +64,16 @@ export async function updateTodo(prisma, userId, id, newText) {
     throw new Error('EMPTY_TEXT');
   }
 
-  const todo = await prisma.todo.update({
-    where: { id }, // oddiy holatda id bo‘yicha yangilaymiz
+  // Ownership is part of the query itself: only this user's row can change.
+  if (!userId) throw new Error('USER_REQUIRED');
+
+  const result = await prisma.todo.updateMany({
+    where: { id, userId },
     data: { text },
   });
+  if (result.count === 0) throw new Error('TODO_NOT_FOUND'); // missing OR someone else's: same answer
 
-  return todo;
+  return prisma.todo.findFirst({ where: { id, userId } });
 }
 
 /**

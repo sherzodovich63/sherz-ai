@@ -39,6 +39,15 @@ model User {
   googleId     String? @unique
   avatarUrl    String?
 
+  // ✅ Age (13+): only month + year are kept; the exact birthday is never asked
+  birthYear      Int?
+  birthMonth     Int?
+  ageConfirmedAt DateTime?
+
+  // ✅ Account security
+  devices        UserDevice[]
+  securityEvents SecurityEvent[]
+
   messages      Message[]
   conversations Conversation[]
   facts         Fact[]
@@ -190,13 +199,17 @@ model Reminder {
   text         String
   scheduledFor DateTime
   timezone     String    @default("Asia/Tashkent")
-  status       String    @default("pending") // pending | fired | cancelled
+  status       String    @default("pending") // pending | fired | cancelled | done
+  kind         String    @default("reminder") // reminder | todo | habit
+  notes        String?
+  rrule        String?
   createdAt    DateTime  @default(now())
   firedAt      DateTime?
 
   @@index([userId])
   @@index([userId, status])
   @@index([scheduledFor])
+  @@index([status, scheduledFor])
 }
 
 model MoodEntry {
@@ -593,4 +606,148 @@ model PushSubscription {
   lastUsedAt DateTime?
 
   @@index([userId])
+}
+
+// ── Custom voice clone (one per person, one per network address) ──
+model VoiceClone {
+  id             String   @id @default(cuid())
+  userId         String   @unique          // one clone per person
+  ipHash         String   @unique          // one clone per network address — keyed hash, the raw IP is never stored
+  name           String
+  voiceId        String?                   // ElevenLabs voice id — server side only, never sent to the browser
+  status         String   @default("pending") // pending | ready
+  active         Boolean  @default(true)   // speak in this voice in live voice mode
+  consentVersion String                    // which consent text the person accepted
+  consentAt      DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// ── agent + helper tables (week 1) ──
+model AgentAction {
+  id             String   @id @default(cuid())
+  userId         String
+  conversationId String?
+  title          String   @default("Plan")
+  source         String   @default("user")
+  plan           Json
+  planHash       String
+  risk           Json?
+  status         String   @default("pending")
+  result         Json?
+  history        Json     @default("[]")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId, status])
+  @@index([userId, createdAt])
+}
+
+model UserPattern {
+  id         String    @id @default(cuid())
+  userId     String
+  signature  String
+  tool       String
+  dir        String?
+  ext        String?
+  approvals  Int       @default(0)
+  rejections Int       @default(0)
+  edits      Int       @default(0)
+  preferred  Int       @default(0)
+  corrected  Int       @default(0)
+  failures   Int       @default(0)
+  lastArgs   Json?
+  redirectTo String?
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+
+  @@unique([userId, signature])
+  @@index([userId, updatedAt])
+}
+
+model AgentRun {
+  id             String   @id @default(cuid())
+  userId         String
+  conversationId String?
+  goal           String   @default("")
+  status         String   @default("active")
+  stats          Json     @default("{}")
+  tainted        Boolean  @default(false)
+  nextHint       String?
+  digest         Json     @default("[]")
+  lastActionId   String?
+  pendingConsent String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([userId, conversationId, status])
+  @@index([userId, lastActionId])
+}
+
+model AgentSettings {
+  userId         String   @id
+  consentFolders Json     @default("[]")
+  autonomy       Json     @default("{}")
+  prefs          Json     @default("{}")
+  updatedAt      DateTime @updatedAt
+}
+
+model HelperDevice {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String    @default("my computer")
+  tokenHash  String    @unique
+  lastSeenAt DateTime?
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Account security: the devices an account is signed in on, a short history of
+// what happened, and sessions that were signed out remotely.
+// ─────────────────────────────────────────────────────────────────────────────
+
+model UserDevice {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceId    String // random id the app generates once per install
+  sessionId   String? // the current sign-in on this device (changes at every fresh sign-in)
+  label       String   @default("Unknown device")
+  platform    String   @default("web") // android | ios | web | desktop
+  ipHash      String? // keyed hash, never the raw address
+  firstSeenAt DateTime @default(now())
+  lastSeenAt  DateTime @default(now())
+
+  @@unique([userId, deviceId])
+  @@index([userId, lastSeenAt])
+}
+
+model SecurityEvent {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  kind        String // signup | login | google_login | login_failed | login_locked | login_after_failures | new_device | device_signed_out | data_export | age_confirmed
+  alert       Boolean   @default(false) // true = worth telling the person about
+  seenAt      DateTime? // when the person opened the alert
+  deviceId    String?
+  deviceLabel String?
+  ipHash      String?
+  meta        Json?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([userId, alert, seenAt])
+}
+
+model RevokedSession {
+  sid       String   @id
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
 }

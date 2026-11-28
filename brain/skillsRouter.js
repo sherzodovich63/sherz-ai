@@ -356,7 +356,15 @@ export async function runSkill({
       }
 
       const done = typeof args.done === 'boolean' ? args.done : true;
-      const todo = await completeTodo(prisma, userId, idNum, done);
+      let todo;
+      try {
+        todo = await completeTodo(prisma, userId, idNum, done);
+      } catch (e) {
+        if (e?.message === 'TODO_NOT_FOUND' || e?.message === 'USER_REQUIRED') {
+          return { ok: false, skill: name, error: e.message };
+        }
+        throw e;
+      }
 
       return {
         ok: true,
@@ -384,7 +392,15 @@ export async function runSkill({
         return { ok: false, skill: name, error: 'EMPTY_TEXT' };
       }
 
-      const todo = await updateTodo(prisma, userId, idNum, newText);
+            let todo;
+            try {
+             todo = await updateTodo(prisma, userId, idNum, newText);
+            } catch (e) {
+              if (e?.message === 'TODO_NOT_FOUND' || e?.message === 'USER_REQUIRED') {
+               return { ok: false, skill: name, error: e.message };
+              }
+              throw e;
+            }
 
       return {
         ok: true,

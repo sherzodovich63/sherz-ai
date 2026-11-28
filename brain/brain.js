@@ -25,6 +25,9 @@ import { loadProfileSummary, buildProfileSummaryBlock } from '../memory/profileS
 // exact same memory integration instead of a third copy of it).
 import { buildFullSystemContext } from './systemContext.js';
 import { withLanguage } from '../lib/locale.js';
+import { languageFactForMessages } from '../lib/langDetect.js';
+import { withVoiceStyle } from './voiceStyle.js';   // voice-gateway
+import { markTiming } from '../lib/voice/timing.js';   // voice-speed
 import { workModelName, WORK_TIMEOUT_MS } from './workMode.js'; // ✅ Project → Work/Engineering mode
 
 // ✅ FAZA 6 LAB1: Continue + BrainState (NEW)
@@ -63,7 +66,7 @@ function getLastUserText(messages = []) {
 // ✅ Greeting check (faqat “salom” bo‘lsa)
 function isGreetingOnly(text = '') {
   const s = String(text || '').trim().toLowerCase();
-  return /^(salom|assalomu\s+alaykum|assalom\s+alaykum|alaykum|hi|hello|hey)\b[!. ]*$/.test(s);
+  return /^(salom|salam|slm|privet|привет|здравствуй(?:те)?|hola|good\s*morning|assalomu\s+alaykum|assalom\s+alaykum|alaykum|hi|hello|hey)\b[!. ]*$/.test(s);
 }
 
 // ✅ Greeting bo‘lsa erta “taskin” gaplarni kesish
@@ -217,14 +220,16 @@ async function handleContinueFromLast({ prisma, userId }) {
   };
 }
 
-export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null }) {
+export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null, voice = false }) {
   console.log('🧠 SHERZ Brain called (Friend Mode + Deep Context)', {
     userId,
     msgCount: messages.length,
   });
 
+  markTiming('brain_start');   // voice-speed
+
   // 1) Safety
-  const safety = await runSafety({ userId, messages });
+  const safety = await runSafety({ userId, messages }); markTiming('safety_done');
   if (!safety.ok) {
     return {
       type: 'safety_block',
@@ -294,6 +299,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     userText,
     isTrivialGreeting,
     workMode,
+    voice,   // week2
     deps: {
       extractNameAndStyle,
       detectEmotion,
@@ -325,7 +331,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
 
   // 6) Modelga boradigan messages
   const finalMessages = [
-    { role: 'system', content: withLanguage(systemPrompt, lang) },
+    { role: 'system', content: withVoiceStyle([withLanguage(systemPrompt, lang), languageFactForMessages(messages)].filter(Boolean).join('\n\n'), voice) },
     ...messages
       .filter((m) => m?.role === 'user' || m?.role === 'assistant')
       .map((m) => ({
@@ -342,11 +348,21 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
       })),
   ];
 
+    // Put the language rule AFTER the history so earlier replies in another language can't outweigh it.
+  {
+    const _langTail = languageFactForMessages(messages);
+    if (_langTail) finalMessages.push({ role: 'system', content: _langTail });
+  }
+
+  markTiming('context_done');   // voice-speed
+
   // ✅ Model routing: trivial greetings always get the fastest model,
   // independent of whatever SHERZ_BRAIN_MODEL is configured to for normal
   // conversation — this guarantees the fast path stays fast even if that
   // env var points at something heavier.
-  const selectedModel = workMode
+  const selectedModel = (voice && process.env.SHERZ_VOICE_MODEL)   // voice-gateway: a faster model just for spoken turns (optional)
+    ? process.env.SHERZ_VOICE_MODEL
+    : workMode
     ? workModelName()
     : isTrivialGreeting
       ? (process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini')
@@ -366,6 +382,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
       // is still the fully tone-corrected text, exactly as in the
       // non-streaming path below. Callers should treat the streamed tokens as
       // a live preview and the returned `content` as authoritative.
+      markTiming('llm_request');
       const stream = await openai.chat.completions.create(
         {
           model: selectedModel,
@@ -382,7 +399,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
       for await (const part of stream) {
         const delta = part?.choices?.[0]?.delta?.content || '';
         if (delta) {
-          content += delta;
+          content += delta; markTiming('first_token');
           try { onToken(delta); } catch (cbErr) { console.warn('⚠️ onToken callback error:', cbErr?.message || cbErr); }
         }
       }

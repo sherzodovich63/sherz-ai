@@ -14,6 +14,7 @@ import { PrismaClient } from '@prisma/client';
 import cron from 'node-cron';
 
 import registerMvpEndpoints from './mvp_endpoints.js';
+import { langFromBody } from './lib/locale.js';
 import { apiLimiter } from './middleware/limits.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import { authRequired, optionalAuth } from './middleware/auth.js';
@@ -50,9 +51,20 @@ import { runExpertTurn } from './brain/expertTurn.js'; // ✅ NEW: Expert Mode t
 import { openai } from './llm/openaiClient.js'; // ✅ FIX: was referenced (search.qa synthesis) but never imported — latent ReferenceError
 import { startProactiveRunner } from './proactive/proactiveRunner.js';
 import { recordReplyToLastProactive } from './proactive/proactiveFeedback.js'; // ✅ Reply tracking: was never called anywhere
-import { streamRoute } from './routes/stream.js';
+import { streamRoute, streamTicketRoute } from './routes/stream.js';
+import { ssePushToUser } from './realtime/sseHub.js';
+import { runDueReminders, toDb, fromDb, whereToDb } from './lib/reminders.js';
+import { parseReminderRequest, reminderConfirmation, reminderFailure } from './lib/reminderParse.js';
 import { authRouter }  from './routes/auth.js';
+import { accountRouter } from './routes/account.js';
+import { initSecurity, isSessionRevoked } from './lib/security.js';
 import { ttsRouter } from './routes/tts.js';
+import { attachVoiceGateway } from './lib/voice/gateway.js';   // voice-gateway
+import { voiceCloneRouter } from './routes/voiceClone.js';   // voice-clone
+import { createVoiceCloneService, prismaVoiceCloneStore } from './lib/voiceClone/service.js';   // voice-clone
+import { createElevenVoices } from './lib/voiceClone/eleven.js';   // voice-clone
+import { runWithTiming, markTiming, timingLine } from './lib/voice/timing.js';   // voice-speed
+import jwt from 'jsonwebtoken';   // voice-gateway
 import { cleanupRateLimitBuckets } from './services/rateLimiter.js';
 import { memoryRoute } from './routes/memory.js';
 import { purgeStaleGuests } from './lib/guestMerge.js';
@@ -62,6 +74,7 @@ import { listConversations, createProject, updateConversation, deleteConversatio
 import { WORK_CONTEXT } from './brain/workMode.js'; // ✅ Project → Work/Engineering mode // ✅ endless-thread: cursor pagination + latest-N LLM context
 import { createIntentJudge } from './lib/docs/intentJudge.js';
 import { isNativeOrigin } from './lib/nativeAuth.js';
+import { invalidateUser } from './lib/memory/voiceContext.js';
 // ───────── Common setup ─────────
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -75,7 +88,7 @@ const isProd = process.env.NODE_ENV === 'production';
 
 const app = express();
 app.set('trust proxy', 1); // ✅ Render/Vercel sit behind a reverse proxy — needed for correct req.ip/req.secure and rate limiting
-streamRoute(app);
+streamRoute(app, { isProd, isSessionRevoked });   // GET /api/stream — authenticates itself with a one-time ticket
 
 setInterval(cleanupRateLimitBuckets, 60 * 60_000);
 
@@ -102,7 +115,7 @@ function makeHelmet() {
       "default-src": ["'self'"],
       "img-src": ["'self'", "data:", "blob:", "https:"], // ✅ FIX: blob: for attachment preview
       "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
-      "connect-src": ["'self'", "https:", "http:"], // Google/Wiki/SerpAPI/fetch uchun
+      "connect-src": ["'self'", "https:", "http:", "wss:", "ws:"], // Google/Wiki/SerpAPI/fetch uchun
       "media-src": ["'self'", "data:", "blob:"],  // ✅ FIX: blob: needed for TTS Blob URL audio playback
       "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
       ...(isProd ? {} : { "upgrade-insecure-requests": null }),
@@ -158,7 +171,8 @@ app.use((req, _res, next) => {
 });
 
 // ───────── Prisma & Safe storage fallback ─────────
-const prisma = new PrismaClient();
+const prisma = new PrismaClient(prismaOptions());   // batch: pooled Neon URL
+startWarmup(prisma);   // batch: keeps the Neon compute awake
 
 const MEM = { reminders: [], facts: [] }; // RAM fallback
 
@@ -172,6 +186,8 @@ function uid(prefix = 'mem') {
 
 // ✅ AUTH ROUTES — mounted BEFORE the global JWT guard so /register and /login are public
 app.use('/api/auth', authRouter(prisma));
+app.use('/api/account', accountRouter(prisma));   // Security & data (devices, alerts, export, delete)
+initSecurity(prisma);
 
 // ── Google OAuth legacy redirect shim ────────────────────────────────────────
 // .env has GOOGLE_REDIRECT=http://localhost:3000/google/oauth2callback
@@ -181,7 +197,7 @@ app.get('/google/oauth2callback', (req, res) => {
   const qs = new URLSearchParams(req.query).toString();
   res.redirect('/api/auth/google/callback' + (qs ? '?' + qs : ''));
 });
-app.use('/api/tts', ttsRouter());
+app.use('/api/tts', (req, res, next) => (req.path === '/health' ? next() : (isProd ? authRequired : optionalAuth)(req, res, next)), ttsRouter());
 
 // ── DEV BOOTSTRAP: auto-login endpoint (returns JWT for user 'u1') ──────────
 // Removes the need for a login UI during development.
@@ -231,82 +247,60 @@ app.use('/api', (req, res, next) => {
   return authRequired(req, res, next);
 });
 
-// Reminders (SAFE)
+// Reminders (SAFE) — one canonical model (see lib/reminders.js):
+//   text, scheduledFor, timezone, status (pending|fired|cancelled|done), kind (reminder|todo|habit), notes, rrule
+// Older code still says title / dueAt / channel; toDb()/fromDb() translate both ways.
 async function reminderCreateSafe(data) {
+  const d = toDb(data);
+  if (!d.status) d.status = 'pending';
+  if (!d.kind) d.kind = 'reminder';
   if (hasModel('reminder')) {
-    // dueAt bilan kelgan bo'lsa, scheduledFor ga map qilamiz
-    const prismaData = { ...data };
-    if (prismaData.dueAt && !prismaData.scheduledFor) {
-      prismaData.scheduledFor = prismaData.dueAt;
-      delete prismaData.dueAt;
-    }
-    if (!prismaData.status) {
-      prismaData.status = 'pending'; // oldingi 'scheduled' o‘rniga
-    }
-    return prisma.reminder.create({ data: prismaData });
+    if (!d.userId) throw new Error('reminder needs a userId');
+    return fromDb(await prisma.reminder.create({ data: d }));
   }
-
-  // In-memory fallback (Prisma bo‘lmasa)
-  const r = {
-    id: uid('r'),
-    status: data.status ?? 'pending',  // bu yerda ham 'pending'
-    createdAt: new Date(),
-    ...data,
-  };
+  // In-memory fallback (no Prisma)
+  const r = { id: uid('r'), createdAt: new Date(), timezone: DEFAULT_TZ, ...d };
   MEM.reminders.push(r);
-  return r;
+  return fromDb(r);
 }
 async function reminderFindManySafe(opts = {}) {
-  // Agar Prisma modeli mavjud bo'lsa — dueAt ni scheduledFor ga map qilib yuboramiz
+  const where = whereToDb(opts.where || {});
+  // A scoped query whose userId is missing must return nothing, never everyone's rows.
+  if ('userId' in where && (where.userId === undefined || where.userId === null)) return [];
+  const orderBy = opts.orderBy?.dueAt ? { scheduledFor: opts.orderBy.dueAt } : (opts.orderBy || { scheduledFor: 'asc' });
   if (hasModel('reminder')) {
-    const prismaOpts = { ...opts };
-
-    if (prismaOpts.where?.dueAt) {
-      prismaOpts.where = {
-        ...prismaOpts.where,
-        scheduledFor: prismaOpts.where.dueAt, // filterni shu ustunga o‘tkazamiz
-      };
-      delete prismaOpts.where.dueAt;
-    }
-
-    if (prismaOpts.orderBy?.dueAt) {
-      prismaOpts.orderBy = { scheduledFor: prismaOpts.orderBy.dueAt };
-    }
-
-    return prisma.reminder.findMany(prismaOpts);
+    return (await prisma.reminder.findMany({ where, orderBy, ...(opts.take ? { take: opts.take } : {}) })).map(fromDb);
   }
-
-  // In-memory fallback (Prisma yo‘q bo‘lsa)
-  let list = [...MEM.reminders];
-
-  if (opts?.where?.status) {
-    list = list.filter((x) => x.status === opts.where.status);
-  }
-  if (opts?.where?.dueAt?.lte) {
-    list = list.filter((x) => x.dueAt <= opts.where.dueAt.lte);
-  }
-  if (opts?.orderBy?.dueAt === 'asc') {
-    list.sort((a, b) => a.dueAt - b.dueAt);
-  }
-
-  return list;
+  let list = MEM.reminders.filter((x) => Object.entries(where).every(([k, v]) =>
+    v && typeof v === 'object' && !(v instanceof Date) ? (v.lte ? x[k] <= v.lte : true) : x[k] === v));
+  list.sort((a, b) => a.scheduledFor - b.scheduledFor);
+  return list.map(fromDb);
 }
 async function reminderFindUniqueSafe(where) {
-  if (hasModel('reminder')) return prisma.reminder.findUnique({ where });
-  return MEM.reminders.find(x => x.id === where.id) || null;
+  if (hasModel('reminder')) return fromDb(await prisma.reminder.findFirst({ where: whereToDb(where) }));
+  return fromDb(MEM.reminders.find((x) => x.id === where.id && (!where.userId || x.userId === where.userId)) || null);
 }
+// where may carry userId → only that user's row can change (ownership check lives in the query)
 async function reminderUpdateSafe({ where, data }) {
-  if (hasModel('reminder')) return prisma.reminder.update({ where, data });
-  const i = MEM.reminders.findIndex(x => x.id === where.id);
+  const w = whereToDb(where);
+  const d = toDb(data);
+  delete d.userId;
+  if (hasModel('reminder')) {
+    const r = await prisma.reminder.updateMany({ where: w, data: d });
+    if (!r.count) throw new Error('not found');
+    return fromDb(await prisma.reminder.findFirst({ where: w }));
+  }
+  const i = MEM.reminders.findIndex((x) => x.id === w.id && (!w.userId || x.userId === w.userId));
   if (i < 0) throw new Error('not found');
-  MEM.reminders[i] = { ...MEM.reminders[i], ...data };
-  return MEM.reminders[i];
+  MEM.reminders[i] = { ...MEM.reminders[i], ...d };
+  return fromDb(MEM.reminders[i]);
 }
 async function reminderDeleteSafe({ where }) {
-  if (hasModel('reminder')) return prisma.reminder.delete({ where });
-  const i = MEM.reminders.findIndex(x => x.id === where.id);
+  const w = whereToDb(where);
+  if (hasModel('reminder')) return prisma.reminder.deleteMany({ where: w });
+  const i = MEM.reminders.findIndex((x) => x.id === w.id && (!w.userId || x.userId === w.userId));
   if (i >= 0) MEM.reminders.splice(i, 1);
-  return { ok: true };
+  return { count: i >= 0 ? 1 : 0 };
 }
 
 // Facts (SAFE)
@@ -395,16 +389,29 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 
 // ───────── Health ─────────
 app.get('/health', (_req, res) => res.json({ ok: true }));
 
-// ───────── Reminders API ─────────
+// ───────── Reminders API (every route is scoped to the signed-in user) ─────────
+function reminderUserId(req) {
+  if (req.user?.id) return String(req.user.id);
+  if (!isProd) return String(req.body?.userId || req.query?.userId || 'u1'); // local testing only
+  return null;
+}
+function reminderIdParam(req) {
+  if (!hasModel('reminder')) return req.params.id;       // in-memory fallback uses string ids
+  const n = Number(req.params.id);
+  return Number.isInteger(n) ? n : null;
+}
+const REMINDER_STATUSES = new Set(['pending', 'fired', 'cancelled', 'done']);
+
 app.post('/api/reminders', async (req, res) => {
   try {
-    const { title, dueAt, notes, channel } = req.body || {};
-    if (!title || !dueAt) return res.status(400).json({ ok: false, error: 'title va dueAt shart' });
+    const userId = reminderUserId(req);
+    if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
+    const { title, text, dueAt, scheduledFor, notes, channel, timezone, rrule } = req.body || {};
+    const when = new Date(dueAt ?? scheduledFor);
+    if (!(title || text) || Number.isNaN(when.getTime())) return res.status(400).json({ ok: false, error: 'title va dueAt shart' });
     const r = await reminderCreateSafe({
-      title,
-      notes: notes ?? null,
-      channel: channel ?? 'local',
-      dueAt: new Date(dueAt)
+      userId, title: title ?? text, dueAt: when, notes: notes ?? null, channel: channel ?? 'local',
+      timezone: timezone || DEFAULT_TZ, rrule: rrule || null,
     });
     res.json({ ok: true, reminder: r });
   } catch (e) {
@@ -413,9 +420,14 @@ app.post('/api/reminders', async (req, res) => {
   }
 });
 
-app.get('/api/reminders', async (_req, res) => {
+app.get('/api/reminders', async (req, res) => {
   try {
-    const list = await reminderFindManySafe({ orderBy: { dueAt: 'asc' } });
+    const userId = reminderUserId(req);
+    if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
+    const where = { userId };
+    const st = String(req.query.status || '');
+    if (REMINDER_STATUSES.has(st)) where.status = st;
+    const list = await reminderFindManySafe({ where, orderBy: { dueAt: 'asc' }, take: 200 });
     res.json({ ok: true, reminders: list });
   } catch (e) {
     console.error(e);
@@ -425,20 +437,23 @@ app.get('/api/reminders', async (_req, res) => {
 
 app.patch('/api/reminders/:id', async (req, res) => {
   try {
-    const { id } = req.params;
-    const { title, dueAt, notes, status, channel } = req.body || {};
-    const r = await reminderUpdateSafe({
-      where: { id },
-      data: {
-        ...(title ? { title } : {}),
-        ...(notes !== undefined ? { notes } : {}),
-        ...(channel ? { channel } : {}),
-        ...(dueAt ? { dueAt: new Date(dueAt) } : {}),
-        ...(status ? { status } : {}),
-      }
-    });
+    const userId = reminderUserId(req);
+    if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
+    const id = reminderIdParam(req);
+    if (id === null) return res.status(400).json({ ok: false, error: 'bad id' });
+    const { title, text, dueAt, notes, status, channel } = req.body || {};
+    if (status && !REMINDER_STATUSES.has(status)) return res.status(400).json({ ok: false, error: 'bad status' });
+    const data = {
+      ...((title || text) ? { title: title || text } : {}),
+      ...(notes !== undefined ? { notes } : {}),
+      ...(dueAt ? { dueAt: new Date(dueAt), status: status || 'pending' } : {}),   // moving it re-arms it
+      ...(status && !dueAt ? { status } : {}),
+    };
+    if (channel) data.kind = toDb({ channel }).kind;
+    const r = await reminderUpdateSafe({ where: { id, userId }, data });
     res.json({ ok: true, reminder: r });
   } catch (e) {
+    if (String(e.message) === 'not found') return res.status(404).json({ ok: false, error: 'not found' });
     console.error(e);
     res.status(500).json({ ok: false, error: 'update failed' });
   }
@@ -446,7 +461,12 @@ app.patch('/api/reminders/:id', async (req, res) => {
 
 app.delete('/api/reminders/:id', async (req, res) => {
   try {
-    await reminderDeleteSafe({ where: { id: req.params.id } });
+    const userId = reminderUserId(req);
+    if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
+    const id = reminderIdParam(req);
+    if (id === null) return res.status(400).json({ ok: false, error: 'bad id' });
+    const r = await reminderDeleteSafe({ where: { id, userId } });
+    if (!r.count) return res.status(404).json({ ok: false, error: 'not found' });
     res.json({ ok: true });
   } catch (e) {
     console.error(e);
@@ -456,7 +476,11 @@ app.delete('/api/reminders/:id', async (req, res) => {
 
 app.get('/api/reminders/:id/ics', async (req, res) => {
   try {
-    const r = await reminderFindUniqueSafe({ id: req.params.id });
+    const userId = reminderUserId(req);
+    if (!userId) return res.status(401).send('Login required');
+    const id = reminderIdParam(req);
+    if (id === null) return res.status(400).send('Bad id');
+    const r = await reminderFindUniqueSafe({ id, userId });
     if (!r) return res.status(404).send('Not found');
 
     const pad = n => String(n).padStart(2, '0');
@@ -469,6 +493,7 @@ app.get('/api/reminders/:id/ics', async (req, res) => {
       pad(d.getUTCMinutes()) +
       pad(d.getUTCSeconds()) +
       'Z';
+    const clean = (v) => String(v).replace(/[\r\n]+/g, ' ').replace(/[\;,]/g, (c) => '\\' + c);
 
     const dt = new Date(r.dueAt);
     const ics = [
@@ -482,8 +507,8 @@ app.get('/api/reminders/:id/ics', async (req, res) => {
       `DTSTAMP:${fmt(new Date())}`,
       `DTSTART:${fmt(dt)}`,
       `DTEND:${fmt(new Date(dt.getTime() + 30 * 60 * 1000))}`,
-      `SUMMARY:${String(r.title).replace(/\n/g, ' ')}`,
-      r.notes ? `DESCRIPTION:${String(r.notes).replace(/\n/g, ' ')}` : 'DESCRIPTION:SHERZ reminder',
+      `SUMMARY:${clean(r.title)}`,
+      r.notes ? `DESCRIPTION:${clean(r.notes)}` : 'DESCRIPTION:SHERZ reminder',
       'END:VEVENT',
       'END:VCALENDAR'
     ].join('\r\n');
@@ -498,6 +523,7 @@ app.get('/api/reminders/:id/ics', async (req, res) => {
 });
 
 // ───────── Facts API (batch yoki single) ─────────
+app.use('/api/facts', (req, res, next) => { if (req.method !== 'GET') res.on('finish', () => { try { if (res.statusCode < 400 && req.user?.id) invalidateUser(req.user.id); } catch {} }); next(); });   // batch: voice memory cache sees the change on the next turn
 app.post('/api/facts', async (req, res) => {
   try {
     const body = req.body;
@@ -506,7 +532,9 @@ app.post('/api/facts', async (req, res) => {
 
     if (!hasModel('fact')) {
       for (const it of items) {
-        const { userId = req.user?.id || 'unknown', key, value, type = null, time = null, rating = null } = it || {}; // ✅
+        const { key, value, type = null, time = null, rating = null } = it || {};
+        const userId = req.user?.id || (!isProd ? (it && it.userId) || 'unknown' : null);   // facts-ownership: the signed-in person, never a userId taken from the body
+        if (!userId) return res.status(403).json({ error: 'Forbidden' });
         if (!key || !value) return res.status(400).json({ error: 'key va value shart' });
         results.push(await factCreateSafe({ userId, key, value, type, time, rating }));
       }
@@ -514,7 +542,9 @@ app.post('/api/facts', async (req, res) => {
     }
 
     for (const it of items) {
-      const { userId, key, value } = it || {};
+      const { key, value } = it || {};
+      const userId = req.user?.id || (!isProd ? it?.userId : null);   // facts-ownership: the signed-in person, never a userId taken from the body
+      if (req.user?.id && it?.userId && it.userId !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
       if (!userId || !key || !value) return res.status(400).json({ error: 'userId, key, value required' });
 
       const tagNames = (it.tags || []).map(t => String(t).trim()).filter(Boolean);
@@ -526,7 +556,7 @@ app.post('/api/facts', async (req, res) => {
 
       const created = await prisma.fact.create({
         data: {
-          userId: it.userId,
+          userId,
           key: it.key,
           value: it.value,
           type: it.type ?? null,
@@ -1117,7 +1147,8 @@ async function runSkillHabit({ clean, userId }) {
     title: `Odat: ${action}`,
     notes: `habit:daily @ ${timeStr}`,
     channel: 'habit',
-    dueAt
+    dueAt,
+    userId
   });
   return {
     said: `Qabul qildim! "${action}" odatingni har kuni ${timeStr} da eslatib turaman. Birinchi eslatma ${dueAt.toLocaleString()} uchun qo‘yildi.`
@@ -1125,7 +1156,8 @@ async function runSkillHabit({ clean, userId }) {
 }
 
 async function runSkillRemember({ clean, lower, userId }) {
-  const m = clean.match(/(?:^|\b)(?:eslab\s*qol|remember)\s*[:\-]?\s*(.+)$/i);
+  // batch: remember skill — only a command at the START ("remember: …", "remember that …") or "eslab qol …"; a question ("Can you remember my off day?") goes to the brain
+  const m = /\?\s*$/.test(clean) ? null : clean.match(/(?:(?:^|\b)eslab\s*qol|^\s*(?:please\s+)?remember(?:\s+that)?)\b\s*[:\-]?\s*(.+)$/i);
   if (!m) return null;
   let factText = m[1].trim();
   if (!factText) return { said: 'Nimani eslab qolishim kerak?' };
@@ -1133,7 +1165,8 @@ async function runSkillRemember({ clean, lower, userId }) {
   const kv = factText.match(/^([^:]+):\s*(.+)$/);
   if (kv) { key = kv[1].trim(); value = kv[2].trim(); }
   await factCreateSafe({ userId, key, value });
-  return { said: `Esladim: ${key} → ${value}` };
+  const __what = key === 'note' ? value : `${key}: ${value}`;   // never show the internal label "note →"
+  return { said: /^\s*(?:please\s+)?remember/i.test(clean) ? `Got it, I'll remember: ${__what}` : `Esladim: ${__what}` };
 }
 
 async function runSkillFactsList({ lower, userId }) {
@@ -1234,7 +1267,7 @@ async function runSkillTodoCreate({ clean, lower, userId }) {
 }
 
 async function runSkillTodoListToday({ userId }) {
-  const all = await reminderFindManySafe({});
+  const all = await reminderFindManySafe({ where: { userId } });
 
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
@@ -1280,8 +1313,8 @@ async function runSkillTodoMarkDone({ clean, lower, userId }) {
     return { said: 'Qaysi vazifani bajarildi deb belgilashim kerak?' };
   }
 
-  // Barcha TODO vazifalarni olamiz
-  const all = await reminderFindManySafe();
+  // Faqat shu foydalanuvchining TODO vazifalari
+  const all = await reminderFindManySafe({ where: { userId } });
   const candidates = all.filter(r => {
     if (r.channel !== 'todo') return false;
     if (r.status === 'todo_done') return false;
@@ -1340,7 +1373,7 @@ function getTodayRange(tz = DEFAULT_TZ) {
 }
 
 async function collectTodayTodos(userId) {
-  const all = await reminderFindManySafe({});
+  const all = await reminderFindManySafe({ where: { userId } });
   const { start, end } = getTodayRange(DEFAULT_TZ);
 
   return all
@@ -1356,7 +1389,7 @@ async function collectTodayTodos(userId) {
 }
 
 async function collectTodayReminders(userId) {
-  const all = await reminderFindManySafe({});
+  const all = await reminderFindManySafe({ where: { userId } });
   const { start, end } = getTodayRange(DEFAULT_TZ);
 
   return all
@@ -1441,9 +1474,19 @@ async function runSkillDailyBriefing({ userId }) {
 }
 
 // ───────── Other skills ─────────
-async function runSkillReminderSimple({ lower }) {
-  if (!/eslat|remind/i.test(lower)) return null;
-  return { said: 'Eslatma tayyor (lokal). Kalendar navbatda.' };
+async function runSkillReminderSimple({ clean, lower, userId }) {
+  if (!/eslat|remind|напомн/i.test(lower)) return null;
+  // No time in the sentence → null, so the brain (reminder_add tool) handles it instead of a fake "done".
+  const parsed = parseReminderRequest(clean || lower, new Date());
+  if (!parsed || !userId) return null;
+  try {
+    await reminderCreateSafe({ userId, title: parsed.text, dueAt: parsed.when, channel: 'local', timezone: DEFAULT_TZ });
+  } catch (e) {
+    console.error('reminder save failed:', e?.message || e);
+    return { said: reminderFailure(clean || lower) };
+  }
+  const hhmm = dayjs(parsed.when).tz(DEFAULT_TZ).format('HH:mm');
+  return { said: reminderConfirmation(clean || lower, parsed.text, hhmm) };
 }
 
 async function runSkillInterestingFact({ clean, lower, userId }) {
@@ -1719,7 +1762,7 @@ async function runSkillCandidates(clean, lower, userId) {
     },
 
     // Boshqa skill-lar
-    { name: 'reminder.simple',  test: () => /eslat|remind/i.test(lower),                           run: () => runSkillReminderSimple({ lower }) },
+    { name: 'reminder.simple',  test: () => /eslat|remind|напомн/i.test(lower),                    run: () => runSkillReminderSimple({ clean, lower, userId }) },
     { name: 'fact.random',      test: () => /qiziq\s+fakt\s+ayt|interesting\s+fact/i.test(lower),  run: () => runSkillInterestingFact({ clean, lower, userId }) },
     {
       name: 'feedback.like',
@@ -1766,6 +1809,7 @@ async function runSkillCandidates(clean, lower, userId) {
 // many seconds before it ever rejects — which is what actually produces an
 // "indefinitely hanging" SSE connection, not just an uncaught rejection.
 const QUOTA_FALLBACK_MSG = "AI xizmatida balans yetarli emas yoki API ulanishida cheklov bor";
+const TIMEOUT_FALLBACK_MSG = "Javob kechikdi. Iltimos, bir oz kutib, qayta urinib ko'ring.";
 function isQuotaOrRateLimitError(err) {
   return err?.status === 429
     || err?.response?.status === 429
@@ -1793,12 +1837,15 @@ async function docFollowUpFor(userId, clean, conversationId) {
   } catch { return null; }
 }
 
-async function runBrainFlow(userId, clean, image, { onToken, expertMode = false, conversationId, conversation, docRequest = null } = {}) {
+const __guestKnown = new Set();   // people whose user row is known to exist (no database check per turn)
+async function runBrainFlow(userId, clean, image, { onToken, expertMode = false, conversationId, conversation, docRequest = null, lang = null, voice = false } = {}) {
   image = normalizeImage(image);   // null unless it is a genuine jpeg/png/webp/gif data URL within the size limit
   console.log(`[brain.llm] No specialist matched for userId=${userId}, routing to GPT brain`);
   try {
     // 🟢 Guest foydalanuvchini bazada tayyorlash (FK xatosini oldini olish uchun)
-    await ensureGuestUser(userId);
+    // week2: guest check in parallel — started now, awaited just before the brain needs the user row; remembered per person after the first success
+    const guestReady = __guestKnown.has(userId) ? null : ensureGuestUser(userId).then((u) => { if (u && u.createdAt) __guestKnown.add(userId); return u; });
+    if (guestReady) guestReady.catch(() => {});   // never an "unhandled rejection"; the await below still reports a real failure
 
     // Load the NEWEST 20 turns (size-capped) for the context window.
     // (Was orderBy asc + take 20, which returned the OLDEST 20 messages ever.)
@@ -1822,13 +1869,14 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
       { role: 'user', content: clean || (image ? IMAGE_ONLY_PROMPT : clean) },
     ];
 
+    if (guestReady) await guestReady;   // week2: the user row must exist before anything below writes for this person
     // ✅ NEW: Expert Mode branches to runExpertTurn() here — everything
     // above (history load) and below (persistence, ActivitySignal, memory
     // compaction) stays identical for both paths; only which function
     // actually talks to the model differs.
     const brainResult = expertMode
       ? await runExpertTurn({ userId, messages, prisma, image: image ?? null, onToken, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
-      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, workMode });
+      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, workMode, lang, voice });
 
     let said = brainResult?.content || brainResult?.said || null;
     // a made-up download link (sandbox:/…xlsx) must never reach the chat — nothing was created
@@ -1917,7 +1965,7 @@ app.post('/handle-intent', async (req, res) => {
   // ── brain.llm: true LLM fallback — runs when NO specialist skill matched ──
   // This is the SHERZ GPT-4 brain. It has full memory context and emotion
   // awareness. It runs for all conversational input that specialists don't handle.
-  const { said } = await runBrainFlow(userId, clean, req.body?.image);
+  const { said } = await runBrainFlow(userId, clean, req.body?.image, { lang: langFromBody(req.body) });
   return res.json({ ok: true, said });
 });
 
@@ -2077,6 +2125,7 @@ app.post('/api/messages/delete', async (req, res) => {
 });
 
 import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT } from './lib/chatImage.js'; // ✅ picture + text turns
+import { prismaOptions, startWarmup } from './lib/db/warm.js';
 const chatImage = chatImageMiddleware();
 
 // ── Agent Approval Gate (Phase 1): plans are proposed, the USER approves, only then anything runs ──
@@ -2152,7 +2201,8 @@ app.post('/api/chat', chatImage, async (req, res) => {
   try {
     // Extract text from both naming conventions used by the frontend
     const text = String(req.body?.message || req.body?.text || '').trim();
-    const userId = req.user?.id || req.body?.userId || 'u1';
+    const userId = req.user?.id || (!isProd ? String(req.body?.userId || 'u1') : null);
+    if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
     const clean = text.trim();
     const lower = clean.toLowerCase();
 
@@ -2181,7 +2231,7 @@ app.post('/api/chat', chatImage, async (req, res) => {
         // saving), so without this it was never persisted at all.
         await persistSkillTurn(userId, clean, said, conversationId);
       } else {
-        const bf = await runBrainFlow(userId, clean, req.body?.image, { conversationId, conversation, docRequest, expertMode: !!docRequest || wantsDocFile(clean) });
+        const bf = await runBrainFlow(userId, clean, req.body?.image, { conversationId, conversation, docRequest, lang: langFromBody(req.body), expertMode: !!docRequest || wantsDocFile(clean) });
         said = bf.said; plans = bf.plans || []; consents = bf.consents || [];
       }
     }
@@ -2283,7 +2333,7 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
         docRequest,
       }),
       brainTimeoutMs,
-      { said: QUOTA_FALLBACK_MSG }
+      { said: TIMEOUT_FALLBACK_MSG }
     );
 
     console.log(`[chat-stream] reply ready (${String(said || '').length} chars)${req.body?.image ? ' [image turn]' : ''}`);
@@ -2310,7 +2360,8 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
 app.post('/api/ask', async (req, res) => {
   try {
     const text = String(req.body?.text || req.body?.message || '').trim();
-    const userId = req.user?.id || req.body?.userId || 'u1';
+    const userId = req.user?.id || (!isProd ? String(req.body?.userId || 'u1') : null);
+    if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
     const clean = text.trim();
     const lower = clean.toLowerCase();
 
@@ -2320,7 +2371,7 @@ app.post('/api/ask', async (req, res) => {
     } else {
       noteUserReplyForProactive(userId, clean);
       const skillResult = await runSkillCandidates(clean, lower, userId);
-      said = skillResult ? skillResult.said : (await runBrainFlow(userId, clean, req.body?.image)).said;
+      said = skillResult ? skillResult.said : (await runBrainFlow(userId, clean, req.body?.image, { lang: langFromBody(req.body) })).said
     }
 
     res.json({ ok: true, said });
@@ -2456,8 +2507,8 @@ app.get('/api/daily-briefing', async (req, res) => {
 // MVP custom endpoints (agar bo‘lsa)
 registerMvpEndpoints(app, prisma);
 
-// ✅ SSE stream route (proactive realtime uchun)
-streamRoute(app);
+// ✅ SSE ticket route (after the /api auth gate, so req.user is set)
+streamTicketRoute(app, { isProd });
 memoryRoute(app, prisma);
 
 // ───────── Static ─────────
@@ -2489,31 +2540,27 @@ app.post('/debug/run-skill', adminRequired, async (req, res) => {
 // ───────── CRON (reminder trigger) ─────────
 let stopCron = null;
 let resumeCron = null; // ✅ Sprint 3: kill switch pauses/resumes the same task
+// Delivers one due reminder: saved into the chat history (so it is there when the app opens),
+// pushed live over SSE, and sent as a Web Push for when the app is closed.
+async function deliverReminder({ userId, text, meta }) {
+  const body = `⏰ ${text}`;
+  let msgRow = null;
+  if (hasModel('message')) msgRow = await prisma.message.create({ data: { userId, role: 'assistant', text: body } });   // throws → engine retries
+  const id = `rem_${meta.reminderId}_${Date.parse(meta.scheduledFor)}`;               // stable → the client can drop duplicates
+  try { ssePushToUser(userId, 'message', { id, role: 'assistant', content: body, meta: { ...meta, proactive: true, tone: 'neutral' }, ts: Date.now() }); } catch (e) { console.warn('[reminder] sse push failed:', e?.message || e); }
+  try { Promise.resolve(webPush.sendToUser(userId, { title: 'SHERZ', body: text, url: '/', tag: 'reminder' })).catch(() => {}); } catch { /* never blocks delivery */ }
+  return msgRow;
+}
 function startCron() {
+  let running = false;   // a slow minute must not overlap the next one
   const task = cron.schedule('* * * * *', async () => {
+    if (running || !hasModel('reminder')) return;
+    running = true;
     try {
-      const now = new Date();
-      const due = await reminderFindManySafe({ where: { status: 'scheduled', dueAt: { lte: now } } });
-      for (const r of due) {
-        console.log(`🔔 Reminder fired: ${r.title} (${r.id}) ${new Date(r.dueAt).toISOString()}`);
-        await reminderUpdateSafe({ where: { id: r.id }, data: { status: 'fired' } });
-
-        if (r.rrule) {
-          const next = nextFromRRule(r.rrule, new Date(r.dueAt), r.timezone || DEFAULT_TZ);
-          if (next) {
-            await reminderUpdateSafe({ where: { id: r.id }, data: { dueAt: next, status: 'scheduled' } });
-            console.log(`↻ Rescheduled via RRULE to: ${next.toISOString()}`);
-          }
-        }
-
-        if ((r.channel === 'habit') || /habit:daily/i.test(r.notes || '')) {
-          const next = new Date(r.dueAt);
-          next.setDate(next.getDate() + 1);
-          await reminderCreateSafe({ title: r.title, notes: r.notes, channel: r.channel, dueAt: next });
-          console.log(`↻ Rescheduled habit for next day: ${next.toISOString()}`);
-        }
-      }
+      const r = await runDueReminders({ prisma, deliver: deliverReminder, nextFromRRule });
+      if (r.fired || r.failed) console.log('🔔 reminders:', JSON.stringify(r));
     } catch (e) { console.error('cron error', e); }
+    finally { running = false; }
   });
   stopCron = () => task.stop();
   resumeCron = () => task.start();
@@ -2644,6 +2691,91 @@ app.get('/api/todos', async (req, res) => {
   }
 });
 
+
+// ───────── Real-time voice (WebSocket /ws/voice) — voice-gateway ─────────
+// One spoken turn = the same brain as /api/chat-stream (persona, memory, skills, safety, saving), with a spoken reply style.
+// voice-speed: remember the user + conversation lookup (two database round trips) so later turns skip them
+const voicePrep = new Map();   // "userId|conversationId" → { p: Promise<{conversation, convId}>, at }
+const voiceUserSeen = new Map();
+function voicePrepare(userId, conversationId) {
+  const key = userId + '|' + (conversationId || '');
+  const hit = voicePrep.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.p;
+  const p = (async () => {
+    const seen = voiceUserSeen.get(userId);
+    if (!seen || Date.now() - seen > 30 * 60 * 1000) { await ensureGuestUser(userId); voiceUserSeen.set(userId, Date.now()); }
+    const conversation = await resolveConversation(prisma, userId, conversationId);
+    const rec = { conversation, convId: conversation.id };
+    voicePrep.set(userId + '|' + conversation.id, { p: Promise.resolve(rec), at: Date.now() });
+    return rec;
+  })();
+  voicePrep.set(key, { p, at: Date.now() });
+  p.catch(() => voicePrep.delete(key));
+  if (voicePrep.size > 300) voicePrep.delete(voicePrep.keys().next().value);
+  return p;
+}
+// called the moment the socket logs in, while the microphone is still opening
+async function voiceWarm({ userId, conversationId }) {
+  try { await Promise.all([voicePrepare(userId, conversationId), prisma.$queryRaw`SELECT 1`]); } catch { /* the turn will retry */ }
+}
+
+async function voiceRunTurn({ userId, text, conversationId, lang, onToken }) {
+  return runWithTiming(async (tm) => {
+    try {
+      const clean = String(text || '').trim();
+      const lower = clean.toLowerCase();
+      let conversation, convId;
+      try { ({ conversation, convId } = await voicePrepare(userId, conversationId)); }
+      catch (convErr) { console.warn('[voice] conversation resolve failed (non-fatal):', convErr.message); }
+      markTiming('conv_ready');
+      noteUserReplyForProactive(userId, clean);
+      const skillResult = await runSkillCandidates(clean, lower, userId);
+      markTiming('skills_done');
+      if (skillResult) {
+        onToken(skillResult.said);
+        await persistSkillTurn(userId, clean, skillResult.said, convId);
+        return { said: skillResult.said, conversationId: convId };
+      }
+      markTiming('flow_start');
+      const r = await runBrainFlow(userId, clean, null, { onToken, expertMode: false, conversationId: convId, conversation, lang: lang || null, voice: true });
+      return { said: r.said, conversationId: convId };
+    } finally {
+      console.log('[voice-timing] ' + timingLine(tm));
+    }
+  });
+}
+
+// The person cut SHERZ off: the saved reply becomes what they actually heard.
+async function voiceOnInterrupted({ userId, conversationId, fullText, spokenText }) {
+  for (let i = 0; i < 4; i++) {
+    try {
+      const row = await prisma.message.findFirst({
+        where: { userId, role: 'assistant', text: fullText, ...(conversationId ? { conversationId } : {}) },
+        orderBy: { createdAt: 'desc' }, select: { id: true },
+      });
+      if (row) { await prisma.message.update({ where: { id: row.id }, data: { text: spokenText } }); return; }
+    } catch (e) { console.warn('[voice] could not trim the interrupted reply:', e.message); return; }
+    await new Promise((r) => setTimeout(r, 300));                       // the turn may still be being saved
+  }
+}
+
+function voiceVerifyToken(token) {
+  try {
+    if (token) { const d = jwt.verify(token, process.env.JWT_SECRET); if (d?.sid && isSessionRevoked(d.sid)) return null; return d?.id ? d : null; }
+  } catch { /* fall through */ }
+  return isProd ? null : { id: 'u1' };                                    // same dev fallback as the HTTP routes
+}
+
+
+// ───────── Custom voice (ElevenLabs instant clone) — voice-clone ─────────
+// one clone per person and per network address; the recording is never stored; the voice id never leaves the server
+const voiceClone = createVoiceCloneService({
+  store: prismaVoiceCloneStore(prisma),
+  eleven: process.env.ELEVENLABS_API_KEY ? createElevenVoices({ apiKey: process.env.ELEVENLABS_API_KEY }) : null,
+  secret: process.env.VOICE_CLONE_IP_SECRET || process.env.JWT_SECRET,
+});
+app.use('/api/voice-clone', voiceCloneRouter({ service: voiceClone, upload, verifyToken: voiceVerifyToken }));
+
 // ───────── 404 & error handler ─────────
 app.use(notFound);
 app.use(errorHandler);
@@ -2658,7 +2790,8 @@ const PORT = process.env.PORT || 3000;
   } catch (err) {
     console.warn('Prisma connect warning:', err?.message || err);
   } finally {
-    app.listen(PORT, '0.0.0.0', () => {
+    const voiceHttpServer = app.listen(PORT, '0.0.0.0', () => {
+      attachVoiceGateway(voiceHttpServer, { verifyToken: voiceVerifyToken, runTurn: voiceRunTurn, onInterrupted: voiceOnInterrupted, warm: voiceWarm, getVoice: (uid) => voiceClone.voiceFor(uid), getVocab: (uid) => (typeof sttVocab === 'function' ? sttVocab(uid) : '') });  // voice-gateway
       console.log(
         `SHERZ server running: http://localhost:${PORT} (${isProd ? 'prod' : 'dev'})`
       );

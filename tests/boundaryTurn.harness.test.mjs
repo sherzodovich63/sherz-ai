@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sherz-harness-'));
 const w = async (rel, code) => { const f = path.join(root, rel); await fs.mkdir(path.dirname(f), { recursive: true }); await fs.writeFile(f, code); };
 await fs.cp(path.join(here, '..', 'lib'), path.join(root, 'lib'), { recursive: true });
+await fs.mkdir(path.join(root, 'brain'), { recursive: true }); await fs.copyFile(path.join(here, '..', 'brain', 'replyGuards.js'), path.join(root, 'brain', 'replyGuards.js'));   // the prompt guards expert mode now imports
 await fs.copyFile(path.join(here, '..', 'brain', 'expertTurn.js'), path.join(root, 'brain', 'expertTurn.js')).catch(async () => { await fs.mkdir(path.join(root, 'brain'), { recursive: true }); await fs.copyFile(path.join(here, '..', 'brain', 'expertTurn.js'), path.join(root, 'brain', 'expertTurn.js')); });
 await fs.writeFile(path.join(root, 'package.json'), '{"type":"module"}');
 await fs.symlink(path.join(here, '..', 'node_modules'), path.join(root, 'node_modules'), 'dir').catch(() => {});   // exceljs etc. for the real file builders

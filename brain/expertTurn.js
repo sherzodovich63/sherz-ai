@@ -38,6 +38,7 @@ import {
 
 import { buildFullSystemContext } from './systemContext.js';
 import { withLanguage, LANGUAGE_REMINDER } from '../lib/locale.js';
+import { languageFactForMessages } from '../lib/langDetect.js';
 import { getToolSchemas, executeTool } from './tools.js';
 import { isExpertModeAllowed, isToolAllowed } from './expertModePermissions.js';
 import { isEngaged as killSwitchEngaged } from '../lib/killSwitch.js';
@@ -193,7 +194,7 @@ export async function runExpertTurn({ userId, messages, prisma, image, onToken, 
     '\n\n' + LANGUAGE_REMINDER;
 
   const finalMessages = [
-    { role: 'system', content: expertSystemPrompt },
+    { role: 'system', content: [expertSystemPrompt, languageFactForMessages(workingMessages)].filter(Boolean).join('\n\n') },
     ...workingMessages
       .filter((m) => m?.role === 'user' || m?.role === 'assistant')
       .map((m) => ({
@@ -237,7 +238,7 @@ export async function runExpertTurn({ userId, messages, prisma, image, onToken, 
 
     const response = await openai.chat.completions.create({
       model,
-      messages: finalMessages,
+            messages: [...finalMessages, languageFactForMessages(workingMessages) && { role: 'system', content: languageFactForMessages(workingMessages) }].filter(Boolean),
       tools: toolsForRun(tools, run),          // once file text is in the run, network tools (web_fetch) disappear
       // On the last allowed hop, force a text answer instead of another
       // tool call — guarantees the loop terminates with something to say.
@@ -344,7 +345,7 @@ export async function runExpertTurn({ userId, messages, prisma, image, onToken, 
     try {
       const forced = await openai.chat.completions.create({
         model,
-        messages: finalMessages,
+                messages: [...finalMessages, languageFactForMessages(workingMessages) && { role: 'system', content: languageFactForMessages(workingMessages) }].filter(Boolean),
         tool_choice: 'none',
       });
       finalText = forced.choices?.[0]?.message?.content || '';

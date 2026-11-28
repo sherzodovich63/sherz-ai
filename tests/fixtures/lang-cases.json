@@ -1,0 +1,324 @@
+[
+ {
+  "text": "Salom, bugun ob-havo qanday bo‘ladi?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Menga bugun kechqurun nima qilishni maslahat berasan?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Yaxshimisiz, rahmat, o‘zingiz qalaysiz?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Ertaga soat nechada uchrashamiz?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Men juda charchadim, hech narsa qilgim kelmayapti",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Bu narsani qanday qilib to‘g‘ri sozlayman?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Bugun nimani o‘rganishga qiziqding?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Yo‘qolib qolding, hammasi joyidami?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Onamga qo‘ng‘iroq qilishim kerak, eslatib qo‘y",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Aka, shu haqida o‘ylab ko‘rdim, lekin ishonchim komil emas",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Qani ayt-chi, nega bunday bo‘ldi?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Mayli, xo‘p, ertaga gaplashamiz",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Toshkentda eng yaxshi kafe qayerda?",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Do‘stim bilan janjallashib qoldim",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Bugun kayfiyatim a’lo, ishlarim ham yaxshi ketyapti",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Imtihonga tayyorlanyapman, qo‘rqyapman",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Menga bir hikoya aytib ber",
+  "lang": "uz",
+  "script": "latin"
+ },
+ {
+  "text": "Салом, бугун об-ҳаво қандай бўлади?",
+  "lang": "uz",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Мен жуда чарчадим, ҳеч нарса қилгим келмаяпти",
+  "lang": "uz",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Ёрдам бера оласанми? Ўзбек тилида ёзмоқчиман",
+  "lang": "uz",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Эртага соат нечада учрашамиз?",
+  "lang": "uz",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Раҳмат, яхши, ўзинг қалайсан?",
+  "lang": "uz",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Бу нарсани қандай қилиб тўғри созлайман?",
+  "lang": "uz",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Привет, как дела? Что нового сегодня?",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Мне нужно подготовиться к завтрашней встрече",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Спасибо большое, это очень помогло",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Я не знаю, что делать с этой проблемой",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Расскажи мне что-нибудь интересное про космос",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Почему так получилось, ты можешь объяснить?",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Сегодня был тяжёлый день, я очень устал",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Хорошо, давай завтра созвонимся",
+  "lang": "ru",
+  "script": "cyrillic"
+ },
+ {
+  "text": "Hello, how are you doing today?",
+  "lang": "en",
+  "script": "latin"
+ },
+ {
+  "text": "I need some advice about planning my week",
+  "lang": "en",
+  "script": "latin"
+ },
+ {
+  "text": "Can you explain how this works in simple words?",
+  "lang": "en",
+  "script": "latin"
+ },
+ {
+  "text": "Thanks, that was really helpful",
+  "lang": "en",
+  "script": "latin"
+ },
+ {
+  "text": "What do you think I should do about this?",
+  "lang": "en",
+  "script": "latin"
+ },
+ {
+  "text": "I feel a bit lost today and I don't know why",
+  "lang": "en",
+  "script": "latin"
+ },
+ {
+  "text": "Tell me something I don't know yet",
+  "lang": "en",
+  "script": "latin"
+ },
+ {
+  "text": "Bugun meeting bor, keyin deadline ham yaqin, juda stress bo‘lyapman",
+  "lang": "uz",
+  "script": "latin",
+  "mixed": true
+ },
+ {
+  "text": "Menga bu project uchun yaxshi plan kerak, qanday boshlasam bo‘ladi?",
+  "lang": "uz",
+  "script": "latin",
+  "mixed": true
+ },
+ {
+  "text": "Ertaga presentation bor, nima desam bilmayman",
+  "lang": "uz",
+  "script": "latin",
+  "mixed": true
+ },
+ {
+  "text": "Shu laptop juda sekin ishlayapti, nima qilsam bo‘ladi?",
+  "lang": "uz",
+  "script": "latin",
+  "mixed": true
+ },
+ {
+  "text": "Мен бугун иш билан банд, но кечқурун гаплашамиз",
+  "lang": "uz",
+  "script": "cyrillic",
+  "mixed": true
+ },
+ {
+  "text": "Shares deb yozding — nimani nazarda tutding?",
+  "lang": "uz",
+  "script": "latin",
+  "mixed": true
+ },
+ {
+  "text": "Hozir uyga ketyapman, yo‘lda gaplashamiz",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Dadam kasal bo‘lib qoldi, nima qilsam ekan",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Menga ingliz tilini o‘rganishda yordam bera olasanmi?",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Kechagi suhbatimiz juda yoqdi",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Qaysi telefon yaxshiroq, sen nima deb o‘ylaysan?",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Bugun ishda hammasi yaxshi o‘tdi, xursandman",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Дўстим билан гаплашдим, ҳаммаси яхши",
+  "lang": "uz",
+  "script": "cyrillic",
+  "holdout": true
+ },
+ {
+  "text": "Қайси китобни ўқишни маслаҳат берасан?",
+  "lang": "uz",
+  "script": "cyrillic",
+  "holdout": true
+ },
+ {
+  "text": "Можешь напомнить мне позвонить маме вечером?",
+  "lang": "ru",
+  "script": "cyrillic",
+  "holdout": true
+ },
+ {
+  "text": "Я переживаю из-за завтрашнего экзамена",
+  "lang": "ru",
+  "script": "cyrillic",
+  "holdout": true
+ },
+ {
+  "text": "Что ты думаешь о новом фильме?",
+  "lang": "ru",
+  "script": "cyrillic",
+  "holdout": true
+ },
+ {
+  "text": "Could you remind me to call my mom tonight?",
+  "lang": "en",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "I'm worried about tomorrow's exam",
+  "lang": "en",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "What would you recommend for a quiet weekend?",
+  "lang": "en",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Menga bu code ishlamayapti, bug topib bera olasanmi?",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ },
+ {
+  "text": "Ertaga team bilan call bor, tayyorlanishim kerak",
+  "lang": "uz",
+  "script": "latin",
+  "holdout": true
+ }
+]

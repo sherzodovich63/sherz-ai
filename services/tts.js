@@ -17,6 +17,11 @@
 // Both providers configured entirely from .env — no code changes needed
 // when switching keys or upgrading plans.
 //
+// Circuit breaker (week 2): when ElevenLabs answers 402/401/403 (plan / key problem) it is skipped for
+// TTS_EL_COOLDOWN_MS (default 10 min) instead of being tried — and failing — on every sentence; after the
+// cooldown ONE request tries it again. 5xx / timeouts / network errors fall back to OpenAI too (cooldown
+// TTS_EL_SOFT_COOLDOWN_MS, default 30 s). OpenAI audio is now streamed to the client as it arrives.
+//
 // Bug fix from previous version:
 //   _cfg was initialized to `null` and checked against `=== undefined` —
 //   those never match, so loadConfig() was never called and every request
@@ -47,6 +52,10 @@ function loadElevenLabsConfig() {
     outputFormat:   process.env.ELEVENLABS_OUTPUT_FORMAT || 'mp3_44100_128',
   };
 }
+
+const EL_BASE   = () => (process.env.ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io').replace(/\/+$/, '');
+const OAI_BASE  = () => (process.env.OPENAI_BASE_URL     || 'https://api.openai.com').replace(/\/+$/, '');
+const EL_TIMEOUT_MS = () => Number(process.env.ELEVENLABS_TIMEOUT_MS || 6000);   // no answer from ElevenLabs within this → fall back
 
 function loadOpenAITTSConfig() {
   const key = process.env.OPENAI_API_KEY;
@@ -116,6 +125,23 @@ function shouldFallback(err) {
     msg.includes('paid_plan_required')
   );
 }
+
+// ── circuit breaker for ElevenLabs ───────────────────────────────────────────
+// hard = plan / key problem (402, 401, 403): will not fix itself in seconds → long cooldown
+// soft = 5xx, timeout, network: probably short → short cooldown
+let _elDownUntil = 0, _elDownReason = '', _elProbing = false;
+const hardCooldown = () => Number(process.env.TTS_EL_COOLDOWN_MS      || 10 * 60 * 1000);
+const softCooldown = () => Number(process.env.TTS_EL_SOFT_COOLDOWN_MS || 30 * 1000);
+function elBreakerOpen(now = Date.now()) { return now < _elDownUntil; }
+function elTrip(err, now = Date.now()) {
+  const hard = shouldFallback(err);
+  _elDownUntil  = now + (hard ? hardCooldown() : softCooldown());
+  _elDownReason = String(err?.message || err).slice(0, 80);
+  console.warn(`[tts] ElevenLabs paused for ${Math.round((_elDownUntil - now) / 1000)}s (${_elDownReason}) — using OpenAI TTS meanwhile`);
+}
+function elReset() { if (_elDownUntil) console.log('[tts] ElevenLabs is working again'); _elDownUntil = 0; _elDownReason = ''; }
+/** tests / ops: forget the breaker state */
+export function resetTTSBreaker() { _elDownUntil = 0; _elDownReason = ''; _elProbing = false; }
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TEXT SANITIZATION  (unchanged)
@@ -230,9 +256,12 @@ async function callElevenLabs(text, opts = {}) {
   if (!c) throw new Error('ELEVENLABS_API_KEY not configured');
 
   const voiceId = opts.voiceId || c.voiceId;
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/stream`;
+  const url = `${EL_BASE()}/v1/text-to-speech/${voiceId}/stream`;
 
-  const response = await fetch(
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), EL_TIMEOUT_MS());                // only waits for the response HEADERS; the audio itself may stream longer
+  let response;
+  try { response = await fetch(
     `${url}?output_format=${c.outputFormat}&optimize_streaming_latency=3`,
     {
       method:  'POST',
@@ -241,6 +270,7 @@ async function callElevenLabs(text, opts = {}) {
         'Content-Type': 'application/json',
         'Accept':       'audio/mpeg',
       },
+      signal: ac.signal,
       body: JSON.stringify({
         text,
         model_id: opts.model || c.model,
@@ -252,7 +282,8 @@ async function callElevenLabs(text, opts = {}) {
         },
       }),
     }
-  );
+  ); } catch (e) { throw new Error(ac.signal.aborted ? `ElevenLabs timeout after ${EL_TIMEOUT_MS()}ms` : `ElevenLabs network error: ${e.message}`); }
+  finally { clearTimeout(timer); }
 
   if (!response.ok) {
     const errText = await response.text().catch(() => `HTTP ${response.status}`);
@@ -266,11 +297,11 @@ async function callElevenLabs(text, opts = {}) {
 // PROVIDER: OPENAI TTS
 // ═══════════════════════════════════════════════════════════════════════════════
 
-async function callOpenAITTS(text, opts = {}) {
+async function callOpenAITTS(text, opts = {}, { stream = false } = {}) {
   const c = oaiCfg();
   if (!c) throw new Error('OPENAI_API_KEY not configured — OpenAI TTS fallback unavailable');
 
-  const response = await fetch('https://api.openai.com/v1/audio/speech', {
+  const response = await fetch(`${OAI_BASE()}/v1/audio/speech`, {
     method:  'POST',
     headers: {
       'Authorization': `Bearer ${c.apiKey}`,
@@ -289,6 +320,9 @@ async function callOpenAITTS(text, opts = {}) {
     throw new Error(`OpenAI TTS ${response.status}: ${errText.slice(0, 300)}`);
   }
 
+  if (stream) {                                                      // hand the live body to the caller: audio starts reaching the client with the first bytes
+    return { provider: 'openai', oaResponse: response, contentType: response.headers.get('content-type') || 'audio/mpeg' };
+  }
   const chunks = [];
   for await (const chunk of response.body) chunks.push(chunk);
   return {
@@ -311,19 +345,27 @@ async function callOpenAITTS(text, opts = {}) {
  *
  * Throws only if BOTH providers fail.
  */
-async function ttsWithFallback(text, opts = {}) {
-  // ── Try ElevenLabs ───────────────────────────────────────────────────────
+async function ttsWithFallback(text, opts = {}, { stream = false } = {}) {
+  // ── Try ElevenLabs (unless the breaker is open) ──────────────────────────
   if (elCfg()) {
-    try {
-      const elResponse = await callElevenLabs(text, opts);
-      return { provider: 'elevenlabs', elResponse };
-    } catch (elErr) {
-      if (shouldFallback(elErr)) {
-        console.warn(`[tts] ElevenLabs error (${elErr.message.slice(0, 80)}) — falling back to OpenAI TTS`);
-        // fall through
-      } else {
-        throw elErr; // 5xx or network — not a fallback situation
-      }
+    const open = elBreakerOpen();
+    const probe = !open && _elDownUntil !== 0 && !_elProbing;         // cooldown just ended: exactly ONE request re-tests it
+    if (!open) {
+      if (probe) _elProbing = true;
+      try {
+        const elResponse = await callElevenLabs(text, opts);
+        elReset();
+        return { provider: 'elevenlabs', elResponse };
+      } catch (elErr) {
+        const canFallback = !!oaiCfg();
+        if (shouldFallback(elErr) || canFallback) {
+          elTrip(elErr);
+          console.warn(`[tts] ElevenLabs error (${elErr.message.slice(0, 80)}) — falling back to OpenAI TTS`);
+          // fall through
+        } else {
+          throw elErr; // nothing to fall back to
+        }
+      } finally { _elProbing = false; }
     }
   } else {
     console.log('[tts] ElevenLabs not configured — using OpenAI TTS directly');
@@ -337,8 +379,8 @@ async function ttsWithFallback(text, opts = {}) {
     );
   }
 
-  const result = await callOpenAITTS(text, opts);
-  return result; // { provider: 'openai', buffer, contentType }
+  const result = await callOpenAITTS(text, opts, { stream });
+  return result; // { provider: 'openai', buffer | oaResponse, contentType }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -361,7 +403,7 @@ export async function streamTTS(text, res, opts = {}) {
 
   let result;
   try {
-    result = await ttsWithFallback(clean, opts);
+    result = await ttsWithFallback(clean, opts, { stream: true });
   } catch (err) {
     if (res.headersSent) { res.end(); return; }
     throw err; // routes/tts.js error handler formats the response
@@ -385,7 +427,21 @@ export async function streamTTS(text, res, opts = {}) {
     });
   }
 
-  // ── OpenAI path: write buffer ────────────────────────────────────────────
+  // ── OpenAI path: pipe the live stream (first bytes reach the client at once) ──
+  if (result.oaResponse) {
+    res.setHeader('Content-Type',   result.contentType);
+    res.setHeader('Cache-Control',  'no-cache');
+    res.setHeader('X-TTS-Provider', 'openai');
+    res.setHeader('X-TTS-Model',    opts.openaiModel || oaiCfg()?.model || 'tts-1');
+    result.oaResponse.body.pipe(res);
+    return new Promise((resolve, reject) => {
+      result.oaResponse.body.on('end',   resolve);
+      result.oaResponse.body.on('error', reject);
+      res.on('close', () => result.oaResponse.body.destroy());
+    });
+  }
+
+  // ── buffered result (kept for callers that need a complete file) ─────────
   res.setHeader('Content-Type',   result.contentType);
   res.setHeader('Content-Length', result.buffer.length);
   res.setHeader('Cache-Control',  'no-cache');
@@ -425,13 +481,13 @@ export async function pingElevenLabs() {
   const oai = oaiCfg();
 
   const status = {
-    elevenlabs: { configured: !!el },
+    elevenlabs: { configured: !!el, ...(elBreakerOpen() ? { paused: true, pausedForSec: Math.ceil((_elDownUntil - Date.now()) / 1000), reason: _elDownReason } : {}) },
     openai:     { configured: !!oai, model: oai?.model, voice: oai?.voice },
   };
 
   if (el) {
     try {
-      const r = await fetch('https://api.elevenlabs.io/v1/user', {
+      const r = await fetch(`${EL_BASE()}/v1/user`, {
         headers: { 'xi-api-key': el.apiKey },
       });
       if (r.ok) {
