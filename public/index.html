@@ -1362,7 +1362,14 @@ html.platform-ios body {
               </div>
             </section>
 
-            <button id="menuProfileBtn" class="menu-profile" type="button" aria-expanded="false" aria-controls="menuHub" title="Account &amp; appearance">
+            <div id="profileMenu" class="pm" role="menu" aria-label="Account" hidden>
+              <button type="button" class="pm-row" role="menuitem" data-pm="memory"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9z"/><path d="M19 15l.8 1.9 1.9.8-1.9.8L19 20.4l-.8-1.9-1.9-.8 1.9-.8z"/></svg><span data-st="memory">Memory &amp; personalization</span></button>
+              <button type="button" class="pm-row" role="menuitem" data-pm="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-st="settings">Settings</span></button>
+              <button type="button" class="pm-row" role="menuitem" data-pm="security"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span data-st="security">Security &amp; data</span></button>
+              <div class="pm-sep" role="separator"></div>
+              <button type="button" class="pm-row pm-danger" role="menuitem" data-pm="logout"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5M21 12H9"/></svg><span data-st="logout">Log out</span></button>
+            </div>
+            <button id="menuProfileBtn" class="menu-profile" type="button" aria-expanded="false" aria-haspopup="menu" aria-controls="profileMenu" title="Account &amp; settings">
               <span id="menuAvatar" class="menu-avatar" aria-hidden="true">S</span>
               <span class="menu-who">
                 <span id="menuName" class="menu-name">Guest</span>
@@ -5605,8 +5612,8 @@ function hideProactiveReturnToast(){
         });
       }
     }
-    hubBtn?.addEventListener('click', () => setHub(hubEl.hidden));
-    window.__openMenuHub = () => { openMenu(); setHub(true); hubBtn?.scrollIntoView({ block: 'nearest' }); };
+    hubBtn?.addEventListener('click', () => { if (window.__profileMenu) window.__profileMenu.toggle(); else setHub(hubEl.hidden); });   // the profile card now opens a small menu; Settings live in a modal
+    window.__openMenuHub = (tab) => { if (window.__openSettings) { window.__openSettings(typeof tab === 'string' ? tab : undefined); } else { openMenu(); setHub(true); hubBtn?.scrollIntoView({ block: 'nearest' }); } };
 
     const lsGet = (k, d) => { try{ return localStorage.getItem(k) || d; }catch(e){ return d; } };
     const lsSet = (k, v) => { try{ localStorage.setItem(k, v); }catch(e){} };
@@ -6091,6 +6098,136 @@ function setMoodUI(moodObj){
 // init default
 setMoodUI({ mood: 'Calm', state: 'Neutral' });
 
+  })();
+  </script>
+
+  <!-- Settings: tabbed modal. The existing #menuHub (all ids / listeners / injected sections) is MOVED in here by the script below. -->
+  <div id="settingsOv" class="set-ov" hidden>
+    <div class="set-modal" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+      <header class="set-head">
+        <h2 id="setTitle" data-st="settings">Settings</h2>
+        <button id="setClose" class="set-x" type="button" aria-label="Close"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </header>
+      <div class="set-body">
+        <nav class="set-nav" role="tablist" aria-orientation="vertical" aria-label="Settings">
+          <button type="button" class="set-tab on" role="tab" data-tab="appearance" aria-selected="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span data-st="tabAppearance">Appearance</span></button>
+          <button type="button" class="set-tab" role="tab" data-tab="voice" aria-selected="false" tabindex="-1"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg><span data-st="tabVoice">Voice &amp; hands-free</span></button>
+          <button type="button" class="set-tab" role="tab" data-tab="security" aria-selected="false" tabindex="-1"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg><span data-st="tabSecurity">Security &amp; data</span></button>
+        </nav>
+        <div class="set-main" id="setMain" role="tabpanel">
+          <p id="setEmpty" class="set-empty" hidden data-st="empty">Nothing to set here on this device.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+  <script>
+  (function () {
+    'use strict';
+    var $ = function (id) { return document.getElementById(id); };
+    var hub = $('menuHub'), main = $('setMain'), ov = $('settingsOv'), pm = $('profileMenu'), pbtn = $('menuProfileBtn'), empty = $('setEmpty');
+    if (!hub || !main || !ov || !pm || !pbtn) return;                 // markup missing → the old sidebar hub keeps working
+
+    // labels (own small table: Uzbek / English / Russian), re-applied when the modal opens or the language is switched
+    var TXT = {
+      en: { settings: 'Settings', memory: 'Memory & personalization', security: 'Security & data', logout: 'Log out', tabAppearance: 'Appearance', tabVoice: 'Voice & hands-free', tabSecurity: 'Security & data', empty: 'Nothing to set here on this device.' },
+      uz: { settings: 'Sozlamalar', memory: 'Xotira va moslashtirish', security: 'Xavfsizlik va ma‘lumotlar', logout: 'Chiqish', tabAppearance: 'Ko‘rinish', tabVoice: 'Ovoz va qo‘lsiz rejim', tabSecurity: 'Xavfsizlik va ma‘lumotlar', empty: 'Bu qurilmada bu yerda sozlanadigan narsa yo‘q.' },
+      ru: { settings: 'Настройки', memory: 'Память и персонализация', security: 'Безопасность и данные', logout: 'Выйти', tabAppearance: 'Оформление', tabVoice: 'Голос и без рук', tabSecurity: 'Безопасность и данные', empty: 'На этом устройстве здесь нечего настраивать.' }
+    };
+    function lang() { try { return (window.SherzI18n && window.SherzI18n.lang) || 'en'; } catch (e) { return 'en'; } }
+    function labels() {
+      var t = TXT[lang()] || TXT.en;
+      Array.prototype.forEach.call(document.querySelectorAll('[data-st]'), function (el) { var v = t[el.getAttribute('data-st')]; if (v) el.textContent = v; });
+    }
+
+    // move the existing hub into the modal (same node → every id, listener and later-injected section keeps working)
+    main.insertBefore(hub, empty);
+    hub.hidden = false;
+
+    // which tab each hub section belongs to (sections added later by other scripts are tagged by the observer below)
+    var tab = 'appearance';
+    function tag() {
+      Array.prototype.forEach.call(hub.children, function (s, i) {
+        if (!s.classList || !s.classList.contains('hub-sec') || s.getAttribute('data-t')) return;
+        var id = s.id || '';
+        s.setAttribute('data-t', (!id && i === 0) || /Desktop/i.test(id) ? 'appearance' : /^hub(Wake|Clone)Sec$/.test(id) ? 'voice' : 'security');
+      });
+    }
+    function visibleCount() {
+      var n = 0;
+      Array.prototype.forEach.call(hub.children, function (s) {
+        if (!s.classList || !s.classList.contains('hub-sec') || s.hidden || s.getAttribute('data-t') !== tab) return;
+        if (s.id === 'hubProjectSec' && $('clear') && $('clear').hidden) return;
+        n++;
+      });
+      return n;
+    }
+    function paint() {
+      tag();
+      hub.setAttribute('data-tab', tab);
+      Array.prototype.forEach.call(document.querySelectorAll('.set-tab'), function (b) {
+        var on = b.getAttribute('data-tab') === tab;
+        b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
+      });
+      empty.hidden = visibleCount() > 0;
+    }
+    try { new MutationObserver(paint).observe(hub, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] }); } catch (e) {}
+
+    var lastFocus = null;
+    function openSettings(t) {
+      if (t === 'appearance' || t === 'voice' || t === 'security') tab = t;
+      closePm(); labels(); paint();
+      lastFocus = document.activeElement;
+      ov.hidden = false; main.scrollTop = 0;
+      var cur = document.querySelector('.set-tab.on'); if (cur) cur.focus({ preventScroll: true });
+    }
+    function closeSettings() {
+      ov.hidden = true;
+      try { if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true }); } catch (e) {}
+    }
+    window.__openSettings = openSettings;
+
+    Array.prototype.forEach.call(document.querySelectorAll('.set-tab'), function (b) {
+      b.addEventListener('click', function () { tab = b.getAttribute('data-tab'); paint(); main.scrollTop = 0; });
+    });
+    $('setClose').addEventListener('click', closeSettings);
+    ov.addEventListener('mousedown', function (e) { if (e.target === ov) closeSettings(); });
+    document.querySelector('.set-nav').addEventListener('keydown', function (e) {
+      var keys = ['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft']; if (keys.indexOf(e.key) < 0) return;
+      var tabs = Array.prototype.slice.call(document.querySelectorAll('.set-tab')), i = tabs.indexOf(document.activeElement); if (i < 0) return;
+      e.preventDefault();
+      var n = tabs[(i + (e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; n.focus(); n.click();
+    });
+    // long helper texts stay compact (two lines); tap one to read it all
+    main.addEventListener('click', function (e) { var n = e.target.closest && e.target.closest('.hub-note'); if (n) n.classList.toggle('open'); });
+
+    // profile menu (popover above the profile card)
+    function closePm() { pm.hidden = true; pbtn.setAttribute('aria-expanded', 'false'); pbtn.classList.remove('open'); }
+    function openPm() {
+      var lo = $('menuLogout'), out = pm.querySelector('[data-pm="logout"]'), sep = pm.querySelector('.pm-sep');
+      var signed = !!lo && !lo.hidden; out.hidden = !signed; sep.hidden = !signed;       // Log out only while signed in (the old button's state is still the source of truth)
+      labels(); pm.hidden = false; pbtn.setAttribute('aria-expanded', 'true'); pbtn.classList.add('open');
+    }
+    window.__profileMenu = { toggle: function () { if (pm.hidden) openPm(); else closePm(); }, close: closePm };
+    pm.addEventListener('click', function (e) {
+      var r = e.target.closest && e.target.closest('[data-pm]'); if (!r) return;
+      var a = r.getAttribute('data-pm'); closePm();
+      if (a === 'settings') openSettings('appearance');
+      else if (a === 'security') openSettings('security');
+      else if (a === 'logout') { var lo = $('menuLogout'); if (lo) lo.click(); }
+      else if (a === 'memory') {
+        var b = $('btnBrainPanel'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click();
+        setTimeout(function () { var h = $('memHead'), c = $('memCard'); if (h && h.getAttribute('aria-expanded') === 'false') h.click(); if (c && c.scrollIntoView) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 320);
+      }
+    });
+    document.addEventListener('pointerdown', function (e) { if (!pm.hidden && !pm.contains(e.target) && !pbtn.contains(e.target)) closePm(); });
+    function shown(el) { return !!el && !el.hidden && getComputedStyle(el).display !== 'none'; }
+    window.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || shown(document.querySelector('.sec-overlay'))) return;       // the Security & data sheet closes itself first
+      if (!ov.hidden) { e.stopPropagation(); closeSettings(); }
+      else if (!pm.hidden) { e.stopPropagation(); closePm(); pbtn.focus(); }
+    }, true);
+    document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-lang-pref]')) setTimeout(labels, 400); });
+    labels(); paint();
   })();
   </script>
 
