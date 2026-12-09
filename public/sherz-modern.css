@@ -1786,3 +1786,84 @@ html[data-theme="light"] #menuAvatar.has-alert::after{ box-shadow:0 0 0 2px #f3f
   #btnLeftPanel[aria-expanded="true"]{ display:none; }
   #leftPanel .panel-close{ display:flex; position:static; width:32px; height:32px; flex:none; }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SETTINGS REDESIGN — profile popover + tabbed Settings modal
+   The old sidebar hub (#menuHub) is moved into the modal by a script in index.html; all ids and listeners are unchanged.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.menu-foot{ position:relative; }
+#menuLogout{ display:none !important; }   /* Log out lives in the profile menu now; the button stays in the DOM and its hidden state is still managed */
+
+/* profile popover */
+.pm{ position:absolute; left:12px; right:12px; bottom:calc(100% + 6px); z-index:6; display:flex; flex-direction:column; gap:2px; padding:6px; border-radius:14px; border:1px solid var(--line); background:rgba(22,22,30,.98); box-shadow:0 18px 48px rgba(0,0,0,.55); animation:setPop .16s var(--ease) both; }
+.pm[hidden]{ display:none; }
+.pm-row{ display:flex; align-items:center; gap:12px; width:100%; min-height:42px; padding:0 12px; border:0; border-radius:10px; background:transparent; color:var(--text, #eee); font:inherit; font-size:14px; font-weight:600; text-align:left; cursor:pointer; transition:background .15s; }
+.pm-row svg{ flex:none; opacity:.8; }
+.pm-row:hover, .pm-row:focus-visible{ background:var(--glass-2); outline:0; }
+.pm-row[hidden]{ display:none; }
+.pm-sep{ height:1px; margin:4px 8px; background:var(--line); }
+.pm-sep[hidden]{ display:none; }
+.pm-danger{ color:#f87171; }
+
+/* modal */
+.set-ov{ position:fixed; inset:0; z-index:1500; display:flex; align-items:center; justify-content:center; padding:24px; background:rgba(3,3,8,.62); -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px); animation:setFade .18s var(--ease) both; }
+.set-ov[hidden]{ display:none; }
+.set-modal{ width:min(860px, 100%); height:min(620px, 100%); display:flex; flex-direction:column; border-radius:20px; border:1px solid var(--line); background:linear-gradient(180deg, rgba(25,25,33,.99), rgba(14,14,20,.99)); box-shadow:0 30px 80px rgba(0,0,0,.6); overflow:hidden; animation:setPop .22s var(--ease) both; color:var(--text, #eee); }
+.set-head{ flex:none; display:flex; align-items:center; justify-content:space-between; padding:14px 16px 12px 24px; border-bottom:1px solid var(--line); }
+.set-head h2{ margin:0; font-size:17px; font-weight:700; letter-spacing:.01em; }
+.set-x{ width:34px; height:34px; display:flex; align-items:center; justify-content:center; border-radius:50%; border:1px solid var(--line); background:var(--glass); color:inherit; cursor:pointer; }
+.set-x:hover{ background:var(--glass-2); }
+.set-body{ flex:1; min-height:0; display:grid; grid-template-columns:220px 1fr; }
+.set-nav{ display:flex; flex-direction:column; gap:4px; padding:12px; border-right:1px solid var(--line); overflow:auto; }
+.set-tab{ display:flex; align-items:center; gap:10px; min-height:40px; padding:0 12px; border:0; border-radius:10px; background:transparent; color:var(--muted, rgba(255,255,255,.6)); font:inherit; font-size:14px; font-weight:600; text-align:left; cursor:pointer; transition:background .15s, color .15s; }
+.set-tab svg{ flex:none; }
+.set-tab:hover{ background:var(--glass-2); color:var(--text, #eee); }
+.set-tab.on{ color:var(--text, #eee); background:rgba(var(--acc-rgb, 124,58,237), .16); box-shadow:inset 0 0 0 1px rgba(var(--acc-rgb, 124,58,237), .35); }
+.set-tab:focus-visible, .set-x:focus-visible, .pm-row:focus-visible{ outline:2px solid var(--accent); outline-offset:2px; }
+.set-main{ overflow-y:auto; overscroll-behavior:contain; padding:22px 26px 30px; }
+.set-empty{ margin:0; font-size:13px; color:var(--muted); }
+.set-empty[hidden]{ display:none; }
+
+/* the moved hub: plain page inside the modal, one tab at a time */
+.set-main .menu-hub{ display:flex; flex-direction:column; gap:24px; max-height:none; overflow:visible; padding:0; border:0; border-radius:0; background:none; box-shadow:none; animation:none; }
+.set-main .hub-sec{ max-width:520px; padding-top:0; border-top:0; }
+.set-main .hub-sec + .hub-sec{ padding-top:0; border-top:0; }
+.set-main .menu-hub > .hub-sec{ display:none; }
+.set-main .menu-hub[data-tab="appearance"] > .hub-sec[data-t="appearance"]:not([hidden]),
+.set-main .menu-hub[data-tab="voice"] > .hub-sec[data-t="voice"]:not([hidden]),
+.set-main .menu-hub[data-tab="security"] > .hub-sec[data-t="security"]:not([hidden]){ display:flex; }
+.set-main #hubProjectSec:has(#clear[hidden]){ display:none !important; }
+.set-main .menu-hub[data-tab="appearance"] > .hub-sec[data-t="appearance"]:first-child > .hub-h:first-child{ display:none; }   /* the tab already says "Appearance" */
+.set-main .hub-note{ font-size:12px; line-height:1.45; color:var(--muted); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; cursor:pointer; }
+.set-main .hub-note.open{ display:block; -webkit-line-clamp:unset; }
+.set-main .hub-note:empty{ display:none; }
+.set-main .hub-switch-t{ font-size:13px; line-height:1.4; }
+
+@keyframes setFade{ from{ opacity:0; } to{ opacity:1; } }
+@keyframes setPop{ from{ opacity:0; transform:translateY(8px) scale(.985); } to{ opacity:1; transform:none; } }
+
+@media (max-width:720px){
+  .set-ov{ padding:0; align-items:flex-end; }
+  .set-modal{ width:100%; height:min(92vh, 100%); border-radius:20px 20px 0 0; border-bottom:0; }
+  .set-body{ grid-template-columns:1fr; grid-template-rows:auto 1fr; }
+  .set-nav{ flex-direction:row; gap:6px; padding:8px 12px; border-right:0; border-bottom:1px solid var(--line); overflow-x:auto; overflow-y:hidden; }
+  .set-tab{ flex:none; min-height:36px; white-space:nowrap; }
+  .set-main{ padding:16px 16px 28px; }
+  .set-head{ padding-left:18px; }
+}
+@media (prefers-reduced-motion:reduce){ .set-ov, .set-modal, .pm{ animation:none; } }
+
+html[data-theme="light"] .pm{ background:rgba(255,255,255,.99); box-shadow:0 18px 48px rgba(40,44,100,.22); }
+html[data-theme="light"] .set-ov{ background:rgba(40,44,100,.28); }
+html[data-theme="light"] .set-modal{ background:#fff; box-shadow:0 30px 80px rgba(40,44,100,.28); }
+/* END settings redesign */
+
+/* ═══ PROFILE MENU OPENS DOWNWARD (card moves up, items sit below it; no overlap with Companion / WORK) ═══ */
+.menu-foot:has(> .pm:not([hidden])){ display:flex; flex-direction:column; }
+.menu-foot:has(> .pm:not([hidden])) > *{ order:0; }
+.menu-foot:has(> .pm:not([hidden])) > .menu-profile{ order:1; }
+.menu-foot:has(> .pm:not([hidden])) > .pm{ order:2; }
+.menu-foot > .pm{ position:static; left:auto; right:auto; bottom:auto; margin:8px 0 0; box-shadow:none; background:var(--glass); animation:pmDrop .16s var(--ease) both; }
+@keyframes pmDrop{ from{ opacity:0; transform:translateY(-6px); } to{ opacity:1; transform:none; } }
+html[data-theme="light"] .menu-foot > .pm{ background:rgba(255,255,255,.7); box-shadow:none; }
+/* END profile menu downward */
