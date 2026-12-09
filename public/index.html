@@ -1564,7 +1564,7 @@ html.platform-ios body {
     const CONFIG = {
       // desktop / mobile apps: the build step (apps/scripts/sync-web.mjs) sets window.SHERZ_API_URL to the real backend
       API_URL: (typeof window.SHERZ_API_URL === 'string' && window.SHERZ_API_URL) ? window.SHERZ_API_URL
-        : (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname === '')
+                : (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname === '' || location.hostname === 'sherz.co' || location.hostname === 'www.sherz.co')
         ? ''
         : 'https://sherz-ai.onrender.com'
     };
