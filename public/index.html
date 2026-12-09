@@ -3134,17 +3134,20 @@ html.platform-ios body {
     // =========================
     // ✅ Intro (ODAMIY) + ✅ Chips (TABIIY)
     // =========================
-    async function fetchFreshIntro(){
+    async function fetchFreshIntro(force){
       const ctl = new AbortController(), timer = setTimeout(()=>ctl.abort(), 7000);
       try {
         let tz = ''; try{ tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; }catch(e){}
-        const r = await fetchWithAuth(apiUrl('/api/greeting?tz=' + encodeURIComponent(tz)), { signal: ctl.signal });
+        // an explicit language choice in Appearance decides the opening's language; "Auto" lets the server follow what the user last wrote
+        let pref = ''; try { const b = document.querySelector('[data-lang-pref][aria-checked="true"]'); pref = (b && b.dataset.langPref) || ''; } catch(e){}
+        const gl = (pref === 'uz' || pref === 'en' || pref === 'ru') ? pref : '';
+        const r = await fetchWithAuth(apiUrl('/api/greeting?tz=' + encodeURIComponent(tz) + (gl ? '&lang=' + gl : '') + (force ? '&fresh=1' : '')), { signal: ctl.signal });
         if (!r.ok) return null;
         const j = await r.json().catch(()=>null);
         return j && j.ok && j.source !== 'fallback' && typeof j.text === 'string' && j.text.trim().length > 2 ? j.text.trim() : null;
       } catch (e) { return null; } finally { clearTimeout(timer); }
     }
-    async function runIntroIfEmpty(){
+    async function runIntroIfEmpty(force){
       const introConv = currentConvId;
       const hasBubble = Array.from(feed.children).some(el => el.classList && el.classList.contains('bubble'));
       if (hasBubble) return;
@@ -3167,6 +3170,24 @@ html.platform-ios body {
         `${greet}.\nBir gap ayt: bugun “+” bo‘ldimi yoki “–”?`
       ];
 
+      // offline fallbacks in the other two languages (used only when the server cannot write a fresh opening)
+      const gE = h < 11 ? "Good morning" : h < 18 ? "Hey" : "Good evening";
+      const INTROS_EN = [
+        `${gE} 🙂\nI'm here. How's your day going so far?`,
+        `${gE}.\nWhat's on your mind right now?`,
+        `${gE} 👋\nAnything you want to talk through, or shall we just get something done?`,
+        `${gE}.\nTell me one thing about today — good or bad.`,
+        `${gE} 🙂\nWhat should we start with?`
+      ];
+      const gR = h < 11 ? "Доброе утро" : h < 18 ? "Привет" : "Добрый вечер";
+      const INTROS_RU = [
+        `${gR} 🙂\nЯ здесь. Как проходит твой день?`,
+        `${gR}.\nЧто у тебя сейчас на уме?`,
+        `${gR} 👋\nПоговорим о чём-нибудь или займёмся делом?`,
+        `${gR}.\nРасскажи одну вещь про сегодня — хорошую или не очень.`,
+        `${gR} 🙂\nС чего начнём?`
+      ];
+
       // ✅ tabiiy chiplar (robot emas)
       const CHIPS = [
         { label: "Kayfiyat", text: "Bugun kayfiyatim unchalik emas…" },
@@ -3182,16 +3203,34 @@ html.platform-ios body {
       setStatus('responding');
       showTyping();
       // a fresh, curious opening written for THIS moment (time of day, what you last talked about, SHERZ's own curiosity); the fixed list above is only the offline fallback
-      const [fresh] = await Promise.all([fetchFreshIntro(), sleep(420 + Math.floor(Math.random()*260))]);
-      const introText = fresh || INTROS[Math.floor(Math.random() * INTROS.length)];
+      const [fresh] = await Promise.all([fetchFreshIntro(force), sleep(420 + Math.floor(Math.random()*260))]);
+      const uiL = (window.SherzI18n && window.SherzI18n.lang) || 'uz';
+      const pool = uiL === 'en' ? INTROS_EN : uiL === 'ru' ? INTROS_RU : INTROS;
+      const introText = fresh || pool[Math.floor(Math.random() * pool.length)];
       hideTyping();
       if (introConv !== currentConvId){ setStatus('idle'); return; }   // user switched conversations meanwhile
 
       await addAiTypewriter(introText, { suggestions });
+      try { const bs = Array.from(feed.children).filter(el => el.classList && el.classList.contains('bubble')); if (bs.length === 1) bs[0].dataset.intro = '1'; } catch(e){}   // lets a language switch redo the opening while it is still the only thing in the chat
 
       setStatus('idle');
       markActivity();
     }
+
+    // ✅ Switching the language in Appearance redoes the opening while it is still the only thing in an empty chat
+    let _introLangTimer = null;
+    document.addEventListener('click', (e) => {
+      try {
+        if (!e.target || !e.target.closest || !e.target.closest('[data-lang-pref]')) return;
+        clearTimeout(_introLangTimer);
+        _introLangTimer = setTimeout(() => {
+          const bs = Array.from(feed.children).filter(el => el.classList && el.classList.contains('bubble'));
+          if (bs.length !== 1 || bs[0].dataset.intro !== '1') return;
+          bs[0].remove();
+          runIntroIfEmpty(true);
+        }, 350);
+      } catch(_) {}
+    });
 
     // =========================
     // ✅ TTS playback (hands-free Step 1)
