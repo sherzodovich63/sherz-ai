@@ -1867,3 +1867,19 @@ html[data-theme="light"] .set-modal{ background:#fff; box-shadow:0 30px 80px rgb
 @keyframes pmDrop{ from{ opacity:0; transform:translateY(-6px); } to{ opacity:1; transform:none; } }
 html[data-theme="light"] .menu-foot > .pm{ background:rgba(255,255,255,.7); box-shadow:none; }
 /* END profile menu downward */
+
+/* ═══ BRAIN BUTTON — clean text-only pill (no icon), desktop + mobile ═══ */
+html #btnBrainPanel{ width:auto; min-width:0; height:36px; min-height:36px; padding:0 15px; gap:0; border-radius:999px; justify-content:center; align-items:center; white-space:nowrap; line-height:1; font-size:13.5px; flex:none; }
+html #btnBrainPanel .bb-text{ display:inline !important; white-space:nowrap; }
+html #btnBrainPanel .bb-img, html #btnBrainPanel .bb-ico, html #btnBrainPanel .bb-chev{ display:none !important; }   /* icon + arrow glyph hidden; #brainLabel stays in the DOM for the existing script */
+/* open state: clearly "on" without an icon */
+html #btnBrainPanel[aria-expanded="true"]{ color:#fff; border-color:rgb(var(--brain-rgb)); background:linear-gradient(135deg, rgba(var(--brain-rgb),.50), rgba(var(--brain-rgb),.26)); box-shadow:0 0 0 2px rgba(var(--brain-rgb),.30), 0 0 24px rgba(var(--brain-rgb),.55), inset 0 1px 0 rgba(255,255,255,.22); }
+html[data-theme="light"] #btnBrainPanel[aria-expanded="true"]{ color:#1d1840; background:linear-gradient(135deg, rgba(var(--brain-rgb),.34), rgba(var(--brain-rgb),.16)); box-shadow:0 0 0 2px rgba(var(--brain-rgb),.26), 0 4px 16px rgba(var(--brain-rgb),.35), inset 0 1px 0 #fff; }
+@media (max-width:768px){
+  html #btnBrainPanel{ height:var(--tap, 44px); min-height:var(--tap, 44px); min-width:0; width:auto; padding:0 13px; font-size:13px; border-radius:999px; }
+  html .top-actions{ gap:6px; }
+}
+@media (max-width:400px){
+  html #btnBrainPanel{ padding:0 11px; font-size:12.5px; }
+}
+/* END brain button */
