@@ -6,7 +6,9 @@ test('detectLang: Uzbek (Latin, incl. words like do\'st), English, Russian', () 
   assert.equal(detectLang("bugun do'stim bilan gaplashdim"), 'uz');
   assert.equal(detectLang('remind me in 5 minutes'), 'en');
   assert.equal(detectLang('напомни мне через 5 минут'), 'ru');
-  assert.equal(detectLang(''), 'uz');
+  assert.equal(detectLang(''), null);
+  assert.equal(detectLang('Add a todo: test seven'), 'en');
+  assert.equal(detectLang('12345 :)'), null);
 });
 
 test('cleanGreeting rejects "as an AI" openers in all three languages', () => {
@@ -19,7 +21,7 @@ test('prompt names the user\'s language and forbids the AI opener', () => {
   const base = { now: new Date(), tz: 'Asia/Tashkent', hour: 10, weekday: 'Monday', intent: 'checkin' };
   assert.match(buildGreetingPrompt({ ...base, lang: 'en' }).system, /write in English/);
   assert.match(buildGreetingPrompt({ ...base, lang: 'ru' }).system, /Russian/);
-  assert.match(buildGreetingPrompt({ ...base }).system, /Uzbek in Latin script/);
+  assert.match(buildGreetingPrompt({ ...base }).system, /write in English/);
   assert.match(buildGreetingPrompt({ ...base, lang: 'uz' }).system, /never open with .*as an AI/);
 });
 

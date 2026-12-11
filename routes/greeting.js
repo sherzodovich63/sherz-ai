@@ -13,7 +13,7 @@ export function greetingRouter({ service, isProd = false, ensureUser = async () 
     try {
       await ensureUser(userId);
       const tz = String(req.query?.tz || '').slice(0, 64);
-      const out = await service.get({ userId, tz, lang: normalizeLang(req.query?.lang), force: req.query?.fresh === '1' });
+      const out = await service.get({ userId, tz, lang: normalizeLang(req.query?.lang), hint: normalizeLang(req.query?.hint), force: req.query?.fresh === '1' });
       res.set('Cache-Control', 'private, no-store');
       res.json({ ok: true, text: out.text, source: out.source, intent: out.intent || null, flavor: out.flavor || null });
     } catch (e) {

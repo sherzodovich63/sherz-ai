@@ -2524,7 +2524,7 @@ html.platform-ios body {
     }
     // One place builds the request: multipart when a picture is attached, JSON otherwise.
     function buildChatRequest(q, file, expert){
-      const uiLang = (window.SherzI18n && window.SherzI18n.lang) || 'uz';          // the language picked in Appearance, or the device language
+      const uiLang = (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en');          // the language picked in Appearance, or the device language
       histCache.delete(currentConvId);                              // a new turn is about to be saved: the cached copy of this thread would miss it
       const base = { message: q, userId: GUEST_ID, conversationId: currentConvId || 'new', lang: uiLang };
       if (expert) base.expertMode = true;                         // "/agent …" → Expert Mode, where the model may PROPOSE plans
@@ -3140,6 +3140,12 @@ html.platform-ios body {
     // =========================
     // ✅ Intro (ODAMIY) + ✅ Chips (TABIIY)
     // =========================
+    // the language SHERZ assumes: the Appearance choice, else the device language (navigator.languages → first of uz / ru / en, otherwise English). Never a hard-coded Uzbek.
+    window.__sherzUiLang = function(){
+      try { const l = window.SherzI18n && window.SherzI18n.lang; if (l === 'uz' || l === 'en' || l === 'ru') return l; } catch(e){}
+      try { const list = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || '']; for (const x of list){ const c = String(x || '').toLowerCase().slice(0, 2); if (c === 'uz' || c === 'ru' || c === 'en') return c; } } catch(e){}
+      return 'en';
+    };
     async function fetchFreshIntro(force){
       const ctl = new AbortController(), timer = setTimeout(()=>ctl.abort(), 7000);
       try {
@@ -3147,7 +3153,7 @@ html.platform-ios body {
         // an explicit language choice in Appearance decides the opening's language; "Auto" lets the server follow what the user last wrote
         let pref = ''; try { const b = document.querySelector('[data-lang-pref][aria-checked="true"]'); pref = (b && b.dataset.langPref) || ''; } catch(e){}
         const gl = (pref === 'uz' || pref === 'en' || pref === 'ru') ? pref : '';
-        const r = await fetchWithAuth(apiUrl('/api/greeting?tz=' + encodeURIComponent(tz) + (gl ? '&lang=' + gl : '') + (force ? '&fresh=1' : '')), { signal: ctl.signal });
+        const r = await fetchWithAuth(apiUrl('/api/greeting?tz=' + encodeURIComponent(tz) + (gl ? '&lang=' + gl : '') + '&hint=' + encodeURIComponent(window.__sherzUiLang ? window.__sherzUiLang() : 'en') + (force ? '&fresh=1' : '')), { signal: ctl.signal });
         if (!r.ok) return null;
         const j = await r.json().catch(()=>null);
         return j && j.ok && j.source !== 'fallback' && typeof j.text === 'string' && j.text.trim().length > 2 ? j.text.trim() : null;
@@ -3210,8 +3216,8 @@ html.platform-ios body {
       showTyping();
       // a fresh, curious opening written for THIS moment (time of day, what you last talked about, SHERZ's own curiosity); the fixed list above is only the offline fallback
       const [fresh] = await Promise.all([fetchFreshIntro(force), sleep(420 + Math.floor(Math.random()*260))]);
-      const uiL = (window.SherzI18n && window.SherzI18n.lang) || 'uz';
-      const pool = uiL === 'en' ? INTROS_EN : uiL === 'ru' ? INTROS_RU : INTROS;
+      const uiL = (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en');
+      const pool = uiL === 'uz' ? INTROS : uiL === 'ru' ? INTROS_RU : INTROS_EN;
       const introText = fresh || pool[Math.floor(Math.random() * pool.length)];
       hideTyping();
       if (introConv !== currentConvId){ setStatus('idle'); return; }   // user switched conversations meanwhile
@@ -4780,7 +4786,7 @@ function hideProactiveReturnToast(){
     window.__sherzVoiceBridge = {
       apiUrl, authReady, getToken: currentToken,
       getConvId: () => currentConvId,
-      lang: () => (window.SherzI18n && window.SherzI18n.lang) || 'uz',
+      lang: () => (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en'),
       viewing: (id) => (id ? currentConvId === id : !currentConvId),          // is the thread the voice session belongs to the one on screen?
       threadLabel: () => { try{ return ($('modeBadgeText') && $('modeBadgeText').textContent) || 'Companion'; }catch(e){ return 'Companion'; } },
       // after a voice session: the saved messages of that thread replace the live bubbles (real ids → select / delete work, nothing doubled)

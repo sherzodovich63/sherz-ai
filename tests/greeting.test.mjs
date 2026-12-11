@@ -35,7 +35,7 @@ test('prompt: time of day, name, gap and the curiosity directive go in; nothing 
   const p = buildGreetingPrompt({ now: NOW, tz: 'Asia/Tashkent', hour: 23, weekday: 'Friday', name: 'Bekzod', gapHours: 50, lastHint: 'SHERZ UI ni tuzatish', facts: ['habit:tong: erta turadi'], intent: 'curiosity', curiosity: { flavor: 'technical', directive: 'DIRECTIVE-TECH' }, avoid: ['Eski salom 1', 'Eski salom 2'] });
   assert.match(p.user, /Friday, 23:00 \(late night\)/); assert.match(p.user, /Bekzod/); assert.match(p.user, /about 2 day\(s\)/);
   assert.match(p.user, /SHERZ UI ni tuzatish/); assert.match(p.user, /DIRECTIVE-TECH/); assert.match(p.user, /Eski salom 1/); assert.match(p.user, /Do not repeat or paraphrase/);
-  assert.match(p.system, /Uzbek in Latin script/); assert.match(p.system, /Do not invent facts/); assert.match(p.system, /Be honest that you are an AI/);
+  assert.match(p.system, /write in English/); assert.match(p.system, /Do not invent facts/); assert.match(p.system, /Be honest that you are an AI/);
   const bare = buildGreetingPrompt({ now: NOW, hour: 8, weekday: 'Monday', intent: 'checkin' });
   assert.match(bare.user, /do not invent one/); assert.match(bare.user, /first chat/); assert.ok(!/Their name: /.test(bare.user));
 });
@@ -89,7 +89,8 @@ test('service: hourly limit, model errors, timeouts and junk all degrade to a fa
   const t0 = Date.now(); const o = await slow.get({ userId: 'u1' }); assert.equal(o.source, 'fallback'); assert.ok(Date.now() - t0 < 1000);
   const brokenDb = svc(fakeAI(['Salom, dunyo.']), { userProfile: { findUnique: async () => { throw new Error('db down'); } }, message: {}, fact: {}, emotionLog: {} });
   assert.equal((await brokenDb.get({ userId: 'u1' })).source, 'ai');                       // missing context just means less context
-  assert.match(fallbackGreeting({ hour: 8 }), /^Hayrli tong/); assert.match(fallbackGreeting({ hour: 14 }), /^Salom/); assert.match(fallbackGreeting({ hour: 21 }), /^Xayrli kech/);
+  assert.match(fallbackGreeting({ hour: 8, lang: 'uz' }), /^Hayrli tong/); assert.match(fallbackGreeting({ hour: 14, lang: 'uz' }), /^Salom/); assert.match(fallbackGreeting({ hour: 21, lang: 'uz' }), /^Xayrli kech/);
+  assert.match(fallbackGreeting({ hour: 8 }), /^Good morning/); assert.match(fallbackGreeting({ hour: 8, lang: 'ru' }), /^Доброе утро/);
 });
 
 test('route: owner-scoped, never 5xx for a model problem, and the zone reaches the service', async () => {
@@ -101,7 +102,7 @@ test('route: owner-scoped, never 5xx for a model problem, and the zone reaches t
     assert.equal((await fetch(base)).status, 401);
     const r = await fetch(base + '?tz=Asia/Tashkent&fresh=1', { headers: { 'x-user': 'user_1' } }); const j = await r.json();
     assert.equal(r.status, 200); assert.equal(j.text, 'Salom.\nBugun nima qiziq?'); assert.equal(j.source, 'ai'); assert.match(r.headers.get('cache-control'), /no-store/);
-    assert.deepEqual(seen[0], { userId: 'user_1', tz: 'Asia/Tashkent', force: true });
+    assert.deepEqual(seen[0], { userId: 'user_1', tz: 'Asia/Tashkent', lang: null, hint: null, force: true });
   } finally { srv.close(); }
   const bad = express(); bad.use((req, _r, n) => { req.user = { id: 'u' }; n(); }); bad.use('/g', greetingRouter({ service: { get: async () => { throw new Error('x'); } }, isProd: true }));
   const s2 = bad.listen(0); try { const r = await fetch(`http://127.0.0.1:${s2.address().port}/g`); const j = await r.json(); assert.equal(r.status, 200); assert.equal(j.text, ''); } finally { s2.close(); }
