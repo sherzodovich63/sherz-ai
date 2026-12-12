@@ -41,7 +41,7 @@ import { wantsDocFile } from './lib/docs/intent.js';
 import { docFollowUpRequest, hasFakeFileLink, stripFakeFileLinks, hasFileCreationClaim, FILE_NOT_CREATED_NOTE } from './lib/docs/followup.js';
 import { filesRouter } from './routes/files.js';        // ✅ Excel/Word files (Phase 5)
 import { greetingRouter } from './routes/greeting.js';   // ✅ fresh, curious opening line for an empty chat
-import { createGreetingService } from './lib/greeting.js';
+import { createGreetingService, detectLang as detectMsgLang } from './lib/greeting.js';
 import { setFileStore, prismaFileStore } from './lib/docs/store.js';
 import { recordDecision as skillDecision } from './lib/skills.js';
 import { agentRouter, makeGate, makeTrust, makeRuns, makeConsent, makeAutonomy, makeConventions } from './routes/agent.js'; // ✅ Agent Approval Gate (Phase 1)
@@ -1107,9 +1107,13 @@ async function webSearch(query, num = 5) {
   return { provider: 'none', items: [] };
 }
 
-async function buildBriefAnswer(query) {
+// which Wikipedia to read: the language of the question itself (uz / ru / en); unknown → English. Never a hard-coded Uzbek.
+const wikiLangOf = (text) => detectMsgLang(text) || 'en';
+
+async function buildBriefAnswer(query, preferLang = null) {
+  const wl = preferLang || wikiLangOf(query);
   // Wiki birinchi
-  const wiki = await wikiSummary(query, 'uz');
+  const wiki = await wikiSummary(query, wl);
   if (wiki) return toTwoSentences(wiki);
 
   // Web search (Google/SerpAPI)
@@ -1125,7 +1129,7 @@ async function buildBriefAnswer(query) {
   }
 
   // Random wiki (oxirgi fallback)
-  const rnd = await randomWikiFact('uz');
+  const rnd = await randomWikiFact(wl);
   return rnd || null;
 }
 
@@ -1494,13 +1498,14 @@ async function runSkillInterestingFact({ clean, lower, userId }) {
   const mUz = clean.match(/qiziq\s+fakt\s+ayt(?:\s+(.+))?/i);
   const mEn = clean.match(/interesting\s+fact(?:\s+(.+))?/i);
   const topic = (mUz?.[1] || mEn?.[1] || '').trim();
+  const wl = mUz ? 'uz' : 'en';   // the phrase they used decides: "qiziq fakt ayt" → Uzbek, "interesting fact" → English
   let factText = null;
   if (topic) {
-    factText = await wikiSummary(topic, 'uz') || await buildBriefAnswer(`interesting fact about ${topic}`);
+    factText = await wikiSummary(topic, wl) || await buildBriefAnswer(`interesting fact about ${topic}`, wl);
   } else {
-    factText = await randomWikiFact('uz') || await buildBriefAnswer('random interesting fact');
+    factText = await randomWikiFact(wl) || await buildBriefAnswer('random interesting fact', wl);
   }
-  if (!factText) return { said: 'Uzr, hozir fakt topa olmadim.' };
+  if (!factText) return { said: wl === 'uz' ? 'Uzr, hozir fakt topa olmadim.' : "Sorry, I couldn't find a fact right now." };
   stSet(userId, 'last:factTopic', topic || 'general', 30 * 60 * 1000);
   return { said: factText };
 }

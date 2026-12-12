@@ -22,7 +22,7 @@
 
   const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private window */ } };
-  const lang = () => (window.SherzI18n && window.SherzI18n.lang) || document.documentElement.lang || 'uz';
+  const lang = () => (window.SherzI18n && window.SherzI18n.lang) || document.documentElement.lang || 'en';
   const emit = () => { document.documentElement.setAttribute('data-wake', W.state); for (const f of W.listeners) { try { f(api.status()); } catch (e) { /* listener bug */ } } };
   function setState(s) { if (W.state === s) return; W.state = s; emit(); }
 
