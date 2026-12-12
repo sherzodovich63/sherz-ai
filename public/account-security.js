@@ -300,7 +300,20 @@
     document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
   }
 
+  // The welcome step (name + birth month/year) is the one place a new account is asked. While it is on its way or open, wait for it,
+  // so the person never gets two age questions on top of each other; its answer is then saved to the server just below.
+  const welcomePending = () => LS.get('sherz_onboarded') !== '1' && !storedBirth() && !!$('obOverlay');
+  async function waitForWelcome() {
+    const t0 = Date.now();
+    while (welcomePending()) {
+      const ov = $('obOverlay');
+      if (ov && ov.hidden && Date.now() - t0 > 6000) return;                // it never opened: do not leave the account without an age
+      await new Promise((r) => setTimeout(r, 300));
+    }
+  }
   async function resolveAccountAge() {
+    await waitForWelcome();
+    if (LS.get('sherz_age_block') === '1') return;
     const local = storedBirth();
     const save = async (b) => {
       const r = await authed('/api/account/profile', { method: 'POST', body: { birthYear: b.year, birthMonth: b.month } });
@@ -316,7 +329,7 @@
     const a = A(); if (!a || !a.ready) return;
     try { await a.ready; } catch (e) {}
     if (!a.isAuthenticated()) {                                           // a guest who finished the welcome but never gave an age (older install)
-      if (LS.get('sherz_onboarded') === '1' && !storedBirth()) await askAge({});
+      /* guests are never asked anything here: the age question belongs to sign-up (the welcome step after sign-in) */
       return;
     }
     await ensureSession();

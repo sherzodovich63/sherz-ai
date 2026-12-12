@@ -2000,8 +2000,11 @@ html.platform-ios body {
       q('obSkip2').addEventListener('click', done);
       // Guests go straight into the app: no questionnaire. The welcome (name + birth month/year) appears only once the person has an account,
       // i.e. right after they sign up / sign in. authReady settles who this is (account vs guest) before anything is shown.
-      authReady.then(() => {
+      authReady.then(async () => {
         if (!isAuthenticatedUser || get(FLAG)) return;
+        // a returning account (the server already holds its birth month/year) is not welcomed again on a new device
+        const sec = window.SherzSecurity, known = sec && sec.refresh ? await sec.refresh().catch(() => null) : null;
+        if (known && known.birth) { set(FLAG, '1'); return; }
         try { const n = localStorage.getItem('sherz_user_name'); if (n && !inp.value) inp.value = String(n).slice(0, 40); } catch {}   // already known from the account: pre-filled, still editable
         setTimeout(() => { if (get(FLAG) || !isAuthenticatedUser) return; ov.hidden = false; document.addEventListener('keydown', onKey, true); inp.focus(); }, 600);
       }).catch(() => {});
