@@ -1519,6 +1519,15 @@ html.platform-ios body {
         <div id="spCats" class="sp-cats rp-tabs" role="tablist" aria-label="Fields"></div>
         <div id="spRoles" class="sp-roles rp-grid" role="listbox" aria-label="Roles"></div>
         <div id="spRolesHint" class="rp-hint" role="status" aria-live="polite"></div>
+        <section id="spOther" class="sp-other-box" hidden aria-labelledby="spOtherHead">
+          <div id="spOtherHead" class="sp-label">Your own role</div>
+          <label class="sp-label" for="spOtherTitle">Role / profession title</label>
+          <input id="spOtherTitle" class="pf-input" maxlength="60" placeholder="e.g. Customs broker, Amazon seller, Architect" autocomplete="off" spellcheck="false">
+          <label class="sp-label" for="spOtherDo">What do you do? <span class="pf-opt">responsibilities, tools, rules</span></label>
+          <textarea id="spOtherDo" class="pf-input sp-ta" maxlength="235" rows="3" placeholder="Your daily tasks, tools you use, rules you follow, who you work with…"></textarea>
+          <div class="sp-other-actions"><button id="spOtherBuild" class="sp-gen-btn" type="button">✨ Build my role</button></div>
+          <div id="spOtherNote" class="sp-note" role="status" aria-live="polite"></div>
+        </section>
       </div>
       <label class="sp-label" for="spName">Name</label>
       <input id="spName" class="pf-input" maxlength="60" placeholder="Name of this Work Space" spellcheck="false">
@@ -5106,7 +5115,7 @@ function hideProactiveReturnToast(){
     const currentSpaceConv = () => { const c = currentConv(); return c && c.kind === 'space' ? c : null; };
     const spaceOfConv = (c) => c ? spaces.find(s => s.id === c.spaceId) || null : null;
     const styleInfo = (id) => (spaceMeta.styles || []).find(s => s.id === id) || { id, label: id, hint: '', icon: '◐' };
-    let spDraft = { preset: 'blank', icon: 'briefcase', color: 'violet' }, spCat = null;
+    let spDraft = { preset: 'blank', icon: 'briefcase', color: 'violet' }, spCat = null, spOtherOpen = false, spMetaAt = 0;
 
     async function refreshSpaces(){
       try{
@@ -5259,13 +5268,55 @@ function hideProactiveReturnToast(){
         b.addEventListener('click', () => {
           spDraft = { preset: r.id, icon: r.icon, color: r.color };
           $('spName').dataset.auto = '1'; spFill({ name: r.label, role: r.role, instructions: r.instructions, style: r.style }, { keepName: false });
+          spOtherOpen = false; { const o = $('spOther'); if (o) o.hidden = true; }
           $('spGenNote').textContent = ''; spRenderCats(); $('spName').focus();
         });
         box.appendChild(b);
       }
+      // "Other": always the LAST card, whatever the search or field filter shows, so a profession that is not listed is never a dead end.
+      if (!SP_SVG.other) SP_SVG.other = '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>';
+      {
+        const ob = document.createElement('button'); ob.type = 'button'; ob.id = 'spOtherCard'; ob.className = 'sp-role sp-other sp-violet' + (spOtherOpen ? ' on' : ''); ob.dataset.role = '__other';
+        ob.setAttribute('role', 'option'); ob.setAttribute('aria-selected', spOtherOpen ? 'true' : 'false'); ob.setAttribute('aria-controls', 'spOther');
+        const oi = document.createElement('span'); oi.className = 'sp-role-ico'; setSpIco(oi, 'other');
+        const ot = document.createElement('span'); ot.className = 'sp-role-txt'; const ol = document.createElement('b'); ol.textContent = 'Other'; const oh = document.createElement('small'); oh.textContent = 'Custom role & workflow'; ot.append(ol, oh);
+        ob.append(oi, ot); ob.addEventListener('click', () => spOtherShow(!spOtherOpen)); box.appendChild(ob);
+      }
+      // the role list comes from the server (/api/spaces). If it has not arrived (slow start, a failed first request), ask again instead of showing an empty grid.
+      const noCats = !(spaceMeta.categories || []).length;
+      if (noCats && Date.now() - spMetaAt > 3000){ spMetaAt = Date.now(); refreshSpaces().then(() => { if (!$('spaceModal').hidden && (spaceMeta.categories || []).length) spRenderCats(); }); }
       const hint = $('spRolesHint');
-      if (hint) hint.textContent = !list.length ? 'No matching role. Describe your role above and SHERZ will build it for you.' : (!q && spCat === 'all') ? 'Featured roles. Search, or choose a field, to see more. You can also describe any role above.' : '';
+      if (hint) hint.textContent = noCats ? 'Loading roles… If nothing appears, check the connection. “Other” works without the list.' : !list.length ? 'No matching role. Pick “Other” to describe yours, or describe it above.' : (!q && spCat === 'all') ? 'Featured roles. Search, or choose a field, to see more. Not listed? Pick “Other”.' : '';
     }
+    // ── "Other": the person names their own profession; SHERZ drafts the role, the person reviews it in the normal fields below ──
+    function spOtherShow(on){
+      spOtherOpen = !!on; const p = $('spOther'); p.hidden = !on; spRenderCats();
+      if (!on) return;
+      const t = $('spOtherTitle'), q = (($('spSearch') || {}).value || '').trim();
+      if (!t.value.trim() && q) t.value = q.charAt(0).toUpperCase() + q.slice(1, 60);                  // what they searched for is probably their job
+      try{ p.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }catch(e){}
+      setTimeout(() => t.focus(), 40);
+    }
+    async function spOtherBuild(){
+      const title = $('spOtherTitle').value.replace(/\s+/g, ' ').trim(), what = $('spOtherDo').value.replace(/\s+/g, ' ').trim();
+      const note = $('spOtherNote'), btn = $('spOtherBuild'); note.className = 'sp-note';
+      if (title.length < 2){ note.textContent = 'Enter your role or profession title.'; note.classList.add('err'); $('spOtherTitle').focus(); return; }
+      btn.disabled = true; btn.textContent = 'Building…'; note.textContent = '';
+      let space = null, ai = false;
+      try{
+        const r = await convFetch('/api/spaces/generate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ description: (title + (what ? '. ' + what : '')).slice(0, 300), userId: GUEST_ID }) });
+        const d = await r.json().catch(() => null);
+        if (r.ok && d && d.ok && d.space){ space = d.space; ai = d.source === 'ai'; }
+      }catch(e){}
+      if (!space) space = { name: title, role: title, style: 'general', icon: 'briefcase', color: 'violet', instructions: 'Work as a ' + title + '.' + (what ? ' My responsibilities and context: ' + what : '') };
+      spDraft = { preset: 'blank', icon: space.icon || 'briefcase', color: space.color || 'violet' };
+      $('spName').dataset.auto = '1'; spFill(space);
+      note.textContent = ai ? 'Built for “' + title + '”. Review and edit the fields below, then create.' : 'AI isn’t available right now, so I used your own words. Review and edit below.';
+      note.classList.add('ok'); btn.disabled = false; btn.textContent = '✨ Build my role';
+      try{ $('spName').scrollIntoView({ block: 'center', behavior: 'smooth' }); }catch(e){}
+    }
+    $('spOtherBuild')?.addEventListener('click', spOtherBuild);
+    $('spOtherTitle')?.addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); spOtherBuild(); } });
     $('spSearch')?.addEventListener('input', () => spRenderCats());
     async function spGenerate(){
       const desc = $('spDesc').value.replace(/\s+/g, ' ').trim(), note = $('spGenNote'), btn = $('spGenerate');
@@ -5297,6 +5348,7 @@ function hideProactiveReturnToast(){
       spErr(''); $('spDelete').textContent = 'Delete forever'; $('spDelete').dataset.armed = ''; $('spName').dataset.auto = '';
       $('spGenNote').textContent = ''; $('spGenNote').className = 'sp-note'; $('spDesc').value = '';
       spDraft = { preset: 'blank', icon: 'briefcase', color: 'violet' };
+      spOtherOpen = false; { const o = $('spOther'); if (o) o.hidden = true; for (const id of ['spOtherTitle', 'spOtherDo']){ const f = $(id); if (f) f.value = ''; } const on = $('spOtherNote'); if (on){ on.textContent = ''; on.className = 'sp-note'; } }
       spRenderStyles();
       if (space){ $('spName').value = space.name; $('spRole').value = space.role || ''; $('spInstr').value = space.instructions || ''; spSetStyle(space.style || 'general'); spMeter(); }
       else { spCat = 'all'; { const q = $('spSearch'); if (q) q.value = ''; } $('spName').value = ''; $('spRole').value = ''; $('spInstr').value = ''; spSetStyle('general'); spRenderCats(); spMeter(); }
