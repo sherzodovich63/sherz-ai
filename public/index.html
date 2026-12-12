@@ -1953,7 +1953,7 @@ html.platform-ios body {
       load();
     })();
 
-    (function onboarding(){   // first-run welcome: optional name (saved as a memory) → Companion or Work Space; shown once
+    (function onboarding(){   // welcome after SIGN-UP / sign-in only (never for guests): optional name (saved as a memory) + birth month/year (13+) → Companion or Work Space; shown once
       const FLAG = 'sherz_onboarded', PEND = 'sherz_pending_name';
       const get = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
       const set = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
@@ -1998,7 +1998,13 @@ html.platform-ios body {
         let n = 0; const t = setInterval(() => { const x = document.getElementById('spaceHub'); if ((x && !x.hidden) || ++n > 20) { clearInterval(t); if (x && !x.hidden) open(); } }, 500);
       });
       q('obSkip2').addEventListener('click', done);
-      setTimeout(() => { if (get(FLAG)) return; ov.hidden = false; document.addEventListener('keydown', onKey, true); inp.focus(); }, 900);
+      // Guests go straight into the app: no questionnaire. The welcome (name + birth month/year) appears only once the person has an account,
+      // i.e. right after they sign up / sign in. authReady settles who this is (account vs guest) before anything is shown.
+      authReady.then(() => {
+        if (!isAuthenticatedUser || get(FLAG)) return;
+        try { const n = localStorage.getItem('sherz_user_name'); if (n && !inp.value) inp.value = String(n).slice(0, 40); } catch {}   // already known from the account: pre-filled, still editable
+        setTimeout(() => { if (get(FLAG) || !isAuthenticatedUser) return; ov.hidden = false; document.addEventListener('keydown', onKey, true); inp.focus(); }, 600);
+      }).catch(() => {});
       };
       if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
     })();
