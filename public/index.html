@@ -1206,8 +1206,8 @@ html.platform-ios body {
         </button>
         <div class="brand">
           <div id="orbShell" class="s-idle" title="SHERZ"><canvas id="orbCanvas"></canvas></div>
-          <div class="brand-name">SHERZ</div>
-          <div id="modeBadge" class="mode-badge" hidden title="Companion — your personal thread"><span class="mb-ico" aria-hidden="true"></span><span id="modeBadgeText" class="mb-text">Companion</span></div>
+          <div class="brand-name" id="brandHome" role="link" tabindex="0" title="Your SHERZ thread" aria-label="SHERZ — back to your personal thread">SHERZ</div>
+          <div id="modeBadge" class="mode-badge" hidden title="SHERZ — your personal thread"><span class="mb-ico" aria-hidden="true"></span><span id="modeBadgeText" class="mb-text">SHERZ</span></div>
         </div>
         <div class="top-actions">
           <div id="statusPill" class="status-pill" title="SHERZ holati">
@@ -1232,10 +1232,8 @@ html.platform-ios body {
             <button class="panel-close" type="button" aria-label="Close menu">✕</button>
           </div>
 
-          <button id="companionBtn" class="menu-companion" type="button" aria-label="Open your Companion thread">
-            <span class="mc-orb" aria-hidden="true"></span>
-            <span class="mc-text"><span class="mc-name">Companion</span><span id="companionSub" class="mc-sub">Your personal thread · always here</span></span>
-            <span class="mc-badge" aria-hidden="true">∞</span>
+          <button id="companionBtn" class="menu-companion" type="button" aria-label="Open your SHERZ thread">
+            <span class="mc-text"><span class="mc-name">SHERZ</span><span id="companionSub" class="mc-sub">Your personal thread · always here</span></span>
           </button>
 
           <section id="spaceHub" class="space-hub" aria-label="Work Spaces" hidden>
@@ -1318,7 +1316,7 @@ html.platform-ios body {
                   <button type="button" class="sw" role="radio" aria-checked="false" data-accent="violet" title="Violet" aria-label="Violet"><i></i><span>Violet</span></button>
                   <button type="button" class="sw" role="radio" aria-checked="false" data-accent="emerald" title="Emerald" aria-label="Emerald"><i></i><span>Emerald</span></button>
                   <button type="button" class="sw" role="radio" aria-checked="false" data-accent="blue" title="Neon Blue" aria-label="Neon Blue"><i></i><span>Neon Blue</span></button>
-                  <button type="button" class="sw" role="radio" aria-checked="false" data-accent="auto" title="Auto: violet for Companion, emerald for projects" aria-label="Auto"><i></i><span>Auto</span></button>
+                  <button type="button" class="sw" role="radio" aria-checked="false" data-accent="auto" title="Auto: violet for your SHERZ thread, emerald for projects" aria-label="Auto"><i></i><span>Auto</span></button>
                 </div>
               </div>
 
@@ -1440,7 +1438,7 @@ html.platform-ios body {
 
           <div class="brain-card" role="group" aria-label="Thinking Mode">
             <div class="bc-label">Thinking Mode</div>
-            <div class="bc-value"><b id="brainThinkingMode">Casual Companion &amp; Long-Term Memory</b></div>
+            <div class="bc-value"><b id="brainThinkingMode">Personal thread &amp; Long-Term Memory</b></div>
           </div>
 
           <div class="brain-card" id="shareCard" role="group" aria-label="Shared learning">
@@ -1454,9 +1452,9 @@ html.platform-ios body {
             <button id="shareWithdraw" class="share-link" type="button" hidden>Remove my contributions</button>
           </div>
 
-          <div class="brain-card" id="growCard" role="group" aria-label="Companion growth" hidden>
+          <div class="brain-card" id="growCard" role="group" aria-label="How SHERZ grows" hidden>
             <button id="growHead" class="mem-head" type="button" aria-expanded="true" aria-controls="growWrap">
-              <span class="bc-label">Companion growth</span>
+              <span class="bc-label">How SHERZ grows</span>
               <svg class="mem-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
             <div id="growWrap" class="mem-bodywrap"><div id="growBody" class="gr-body" aria-live="polite"></div></div>
@@ -2373,8 +2371,7 @@ html.platform-ios body {
           setStatus('idle');
           setIdleSoft(true);
 
-          const msg = HINTS[Math.floor(Math.random() * HINTS.length)];
-          showComposerHint(msg);
+          // (the random idle nudge line under the disclaimer was removed on purpose; showComposerHint() is still used for real voice/mic errors)
         }
       }, 12000);
 
@@ -4889,7 +4886,7 @@ function hideProactiveReturnToast(){
       getConvId: () => currentConvId,
       lang: () => (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en'),
       viewing: (id) => (id ? currentConvId === id : !currentConvId),          // is the thread the voice session belongs to the one on screen?
-      threadLabel: () => { try{ return ($('modeBadgeText') && $('modeBadgeText').textContent) || 'Companion'; }catch(e){ return 'Companion'; } },
+      threadLabel: () => { try{ return ($('modeBadgeText') && $('modeBadgeText').textContent) || 'SHERZ'; }catch(e){ return 'SHERZ'; } },
       // after a voice session: the saved messages of that thread replace the live bubbles (real ids → select / delete work, nothing doubled)
       refresh: async (id) => {
         try{
@@ -4935,10 +4932,10 @@ function hideProactiveReturnToast(){
       document.body.classList.toggle('mode-work', work);
       const badge = $('modeBadge');
       if (badge){
-        badge.hidden = !convSupported;
+        badge.hidden = !convSupported || !work;   // personal thread: nothing next to the SHERZ name; the pill shows only inside a Work Space / Project
         badge.classList.toggle('work', work);
-        $('modeBadgeText').textContent = work ? (isSpace ? 'Space · ' : 'Work · ') + p.title : 'Companion';
-        badge.title = work ? (isSpace ? 'Work Space “' : 'Work mode — project “') + p.title + '”' : 'Companion — your personal thread';
+        $('modeBadgeText').textContent = work ? (isSpace ? 'Space · ' : 'Work · ') + p.title : 'SHERZ';
+        badge.title = work ? (isSpace ? 'Work Space “' : 'Work mode — project “') + p.title + '”' : 'SHERZ — your personal thread';
       }
       const ta = $('text');
       if (work){
@@ -4949,7 +4946,7 @@ function hideProactiveReturnToast(){
       }
       if ($('clear')) $('clear').hidden = !work;
       if ($('brainModelName')) $('brainModelName').textContent = work ? 'SHERZ ENGINE v1' : 'SHERZ BRAIN v1';
-      if ($('brainThinkingMode')) $('brainThinkingMode').textContent = work ? (isSpace ? 'Work Space · Role, Rules & Skills' : 'Surgical Code & Architecture Mode') : 'Casual Companion & Long-Term Memory';
+      if ($('brainThinkingMode')) $('brainThinkingMode').textContent = work ? (isSpace ? 'Work Space · Role, Rules & Skills' : 'Surgical Code & Architecture Mode') : 'Personal thread & Long-Term Memory';
       lastWork = work;
       renderSpaces();
     }
@@ -5174,6 +5171,10 @@ function hideProactiveReturnToast(){
     $('projectForm')?.addEventListener('keydown', (e) => { if (e.key === 'Escape'){ e.stopPropagation(); showProjectForm(false); $('newProjectBtn')?.focus(); } });
     $('newProjectBtn')?.addEventListener('click', () => showProjectForm($('projectForm').hidden));
     $('companionBtn')?.addEventListener('click', () => { const c = companionConv(); if (c) openConversation(c.id); else closeMenuOnMobile(); });
+    { const bh = $('brandHome'); if (bh){   // the SHERZ name in the top bar always takes you back to your personal thread (same action as the menu card)
+      bh.addEventListener('click', () => $('companionBtn')?.click());
+      bh.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); $('companionBtn')?.click(); } });
+    } }
 
     // ═════════ Work Spaces (Phase 4) ═════════
     const SP_ICON = { briefcase: '💼', truck: '🚚', book: '📚', code: '</>', chart: '📊', flask: '⚗', pen: '✎', globe: '🌐', coins: '🪙', palette: '🎨', megaphone: '📣', cap: '🎓', wrench: '🔧' };
@@ -5567,7 +5568,7 @@ function hideProactiveReturnToast(){
       wrap.innerHTML =
         '<div class="pi-kicker"><span class="pi-ico">' + spSvg((s && s.icon) || 'briefcase') + '</span> Work Space</div>' +
         '<div class="pi-title">' + esc((s && s.name) || c.title) + '</div>' + (s && s.role ? '<div class="pi-goal">' + esc(s.role) + '</div>' : '') +
-        '<p class="pi-text">This Space has its own role, rules and skills, separate from your Companion thread. Teach it procedures and it will use them when your message matches.</p>';
+        '<p class="pi-text">This Space has its own role, rules and skills, separate from your personal SHERZ thread. Teach it procedures and it will use them when your message matches.</p>';
       const sug = document.createElement('div'); sug.className = 'suggest';
       const mk = (label, fn) => { const ch = document.createElement('div'); ch.className = 'chip'; ch.textContent = label; ch.addEventListener('click', fn); sug.appendChild(ch); };
       mk('What can you do here?', () => { openChatBar(false); const ta = $('text'); ta.value = 'What can you do in this Work Space, and which skills do you have?'; ta.focus(); markActivity(); });
@@ -6405,9 +6406,15 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
   const inHeader = !!shell.closest('.brand');
 
   // Sherz logotipini yuklash
-  const logoImg = new Image();
-  logoImg.src = '/sherz-icon.svg'; 
-  logoImg.onerror = () => console.warn('[orb] sherz-icon.svg failed to load — using S fallback');
+  // Theme-aware brand mark: white mark for Dark, ink-coloured mark for Light (swaps live when the theme changes)
+  const logoDarkImg = new Image();  logoDarkImg.src = '/sherz-icon.svg';
+  const logoLightImg = new Image(); logoLightImg.src = '/sherz-icon-light.svg';
+  const isLightTheme = () => document.documentElement.getAttribute('data-theme') === 'light';
+  let logoImg = (inHeader && isLightTheme()) ? logoLightImg : logoDarkImg;   // only the small header mark goes light; the big hero orb keeps its dark disc + white mark
+  const pickLogo = () => { logoImg = (inHeader && isLightTheme() && logoLightImg.complete && logoLightImg.naturalWidth !== 0) ? logoLightImg : logoDarkImg; };
+  logoLightImg.addEventListener('load', pickLogo);
+  try { new MutationObserver(pickLogo).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }); } catch (e) {}
+  logoDarkImg.onerror = () => console.warn('[orb] sherz-icon.svg failed to load — using S fallback');
   // ✅ SHERZ brand aura palette — read from the CSS custom properties above,
   // so designers can retune hues without touching this script
   function cssColor(varName, fallback){
@@ -6489,8 +6496,9 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
 
     // 2. Markaziy kiber-yadro (Core Disc)
     const disc = ctx.createRadialGradient(CX - R*.22, CY - R*.22, R*.04, CX, CY, R * scale);
-    disc.addColorStop(0,    rgba(C, 0.65)); // Logotip ko'rinishi uchun biroz shaffof qildik
-    disc.addColorStop(0.42, rgba(C, 0.30));
+    const discK = (inHeader && isLightTheme()) ? 0.22 : 1;   // light theme: the small header mark sits on a soft tint, not a dark disc
+    disc.addColorStop(0,    rgba(C, 0.65 * discK)); // Logotip ko'rinishi uchun biroz shaffof qildik
+    disc.addColorStop(0.42, rgba(C, 0.30 * discK));
     disc.addColorStop(1,    rgba(C, 0.02));
     ctx.beginPath();
     ctx.arc(CX, CY, R * scale, 0, Math.PI * 2);
@@ -6522,7 +6530,7 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
       ctx.save();
       // header mark: sized so the whole rhombus (all 4 corners) stays inside the canvas; the big hero orb keeps its original, larger size
       const logoSize = inHeader ? (R * 1.6) * scale + (audioLevel * R * 0.2) : (R * 2.42) * scale + (audioLevel * R * 0.56); // R-relative, was hardcoded for the old 92px canvas
-      ctx.globalAlpha = 0.55 + 0.25 * pulse + (audioLevel * 0.2);
+      ctx.globalAlpha = Math.min(1, ((inHeader && isLightTheme()) ? 0.95 : 0.55) + 0.25 * pulse + (audioLevel * 0.2));   // the ink mark needs more opacity on a light background
       ctx.globalCompositeOperation = 'source-over';
       ctx.drawImage(logoImg, CX - logoSize / 2, CY - logoSize / 2, logoSize, logoSize);
       ctx.restore();
@@ -6663,7 +6671,7 @@ shell.addEventListener('click', () => {
       <div id="obStep2" class="ob-step" hidden>
         <h2 class="ob-title">How do you want to start?</h2>
         <p class="ob-text">You can use both at any time.</p>
-        <button id="obCompanion" class="ob-choice" type="button"><b>Companion</b><span>Your personal thread. Talk about anything; I remember you over time.</span></button>
+        <button id="obCompanion" class="ob-choice" type="button"><b>SHERZ</b><span>Your personal thread. Talk about anything; I remember you over time.</span></button>
         <button id="obWork" class="ob-choice" type="button"><b>Work Space</b><span>A focused place with its own rules and skills, set up for what you do.</span></button>
         <div class="ob-actions"><button id="obSkip2" class="ob-btn ob-ghost" type="button">Decide later</button></div>
       </div>

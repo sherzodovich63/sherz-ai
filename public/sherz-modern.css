@@ -1960,3 +1960,20 @@ html[data-theme="light"] body.mode-work .input-pill:focus-within,
 html[data-theme="light"][data-accent] .input-pill:focus-within{ border-color:rgba(var(--acc-rgb,124,58,237),.42); box-shadow:0 4px 14px rgba(40,44,100,.10); background:#fff; }
 html[data-theme="light"] #send.send{ box-shadow:0 3px 10px rgba(var(--acc-rgb,124,58,237),.22); }
 /* END light input bar */
+
+/* ═══ SHERZ IS THE PERSONAL THREAD — no mode pill in personal chat, clickable brand name ═══ */
+.brand-name#brandHome{ cursor:pointer; border-radius:6px; transition:opacity .15s; }
+.brand-name#brandHome:hover{ opacity:.8; }
+.brand-name#brandHome:focus-visible{ outline:2px solid var(--accent, #a78bfa); outline-offset:3px; -webkit-text-fill-color:initial; }
+/* narrow phones: the name stays visible in the personal thread (nothing else sits next to it); inside a Work Space the pill gets the room */
+@media (max-width:400px){ html body:not(.mode-work) .topbar .brand .brand-name{ display:block; } }
+/* END sherz personal thread */
+
+/* ═══ SHERZ MENU CARD — text only (no orb), balanced padding ═══ */
+.menu-companion{ gap:0; padding:13px 16px; }
+.menu-companion .mc-text{ gap:3px; }
+.menu-companion .mc-text .mc-name{ font-size:15px; font-weight:700; letter-spacing:.02em; color:#fff; }
+.menu-companion .mc-text .mc-sub{ font-size:12px; }
+html[data-theme="light"] .menu-companion .mc-text .mc-name{ color:var(--text); }
+html[data-theme="light"] .menu-companion .mc-text .mc-sub{ color:#4b4f72; }
+/* END sherz menu card */
