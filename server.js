@@ -42,6 +42,8 @@ import { docFollowUpRequest, hasFakeFileLink, stripFakeFileLinks, hasFileCreatio
 import { filesRouter } from './routes/files.js';        // ✅ Excel/Word files (Phase 5)
 import { greetingRouter } from './routes/greeting.js';   // ✅ fresh, curious opening line for an empty chat
 import { createGreetingService, detectLang as detectMsgLang } from './lib/greeting.js';
+import { createCompanion, setCompanion } from './lib/companionGrowth.js';   // Living Companion: growth stage, personality balance, taught behaviors
+import { companionRouter } from './routes/companion.js';
 import { setFileStore, prismaFileStore } from './lib/docs/store.js';
 import { recordDecision as skillDecision } from './lib/skills.js';
 import { agentRouter, makeGate, makeTrust, makeRuns, makeConsent, makeAutonomy, makeConventions } from './routes/agent.js'; // ✅ Agent Approval Gate (Phase 1)
@@ -1920,6 +1922,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     }
 
     if (clean) processUserMemory(userId, clean).catch(() => {});
+    if (clean && !workMode && !expertMode) companion.learn({ userId, text: clean, emotion: brainResult?.userEmotion?.label }).catch(() => {});   // Companion growth: only plain Companion chats teach it — never Work Spaces or Projects
 
     // ✅ NEW: periodic conversation-chunk summarization (Option #2 — long-term
     // memory). Internally bails cheaply if there isn't enough uncompacted
@@ -2164,6 +2167,15 @@ const spaceGeneratorLlm = async ({ system, user }) => {          // "Describe yo
   }, { timeout: 20000 });
   return r.choices?.[0]?.message?.content || '';
 };
+const companionLlm = async ({ system, user }) => {          // extracts "teach me how to…" steps from a message (JSON); the module falls back to simple pattern rules if this throws
+  const r = await openai.chat.completions.create({
+    model: process.env.SHERZ_COMPANION_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini',
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
+    response_format: { type: 'json_object' }, temperature: 0, max_tokens: 400,
+  }, { timeout: 12000 });
+  return r.choices?.[0]?.message?.content || '';
+};
+const companion = createCompanion({ prisma, llm: companionLlm });
 const intentJudge = createIntentJudge({ llm: async ({ system, user }) => {
   const r = await openai.chat.completions.create({
     model: process.env.SHERZ_INTENT_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini',
@@ -2178,6 +2190,8 @@ else console.warn('[files] GeneratedFile model missing — using in-memory file 
 app.use('/api/files', filesRouter({ isProd, ensureUser: ensureGuestUser }));   // Phase 5
 app.use('/api/greeting', greetingRouter({ isProd, ensureUser: ensureGuestUser, service: createGreetingService({ openai, prisma }) }));   // fresh opening line for an empty chat
 app.use('/api/spaces', spacesRouter({ prisma, isProd, ensureUser: ensureGuestUser, llm: spaceGeneratorLlm }));   // Phase 4
+setCompanion(companion);
+app.use('/api/companion', companionRouter({ companion, isProd, ensureUser: ensureGuestUser }));   // Brain panel: growth, learned style, rules, taught behaviors
 // ── Web Push: needs prisma/PushSubscriptions.prisma.txt in schema.prisma + `npx prisma db push`, `npm i web-push`, and VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT in .env (npx web-push generate-vapid-keys) ──
 const webPush = createWebPush({ prisma });
 setPushNotifier(({ userId, text, meta }) => webPush.sendToUser(userId, { title: 'SHERZ', body: text, url: '/', tag: (meta && meta.boundaryDecision) || 'proactive' }));

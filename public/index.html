@@ -1454,6 +1454,14 @@ html.platform-ios body {
             <button id="shareWithdraw" class="share-link" type="button" hidden>Remove my contributions</button>
           </div>
 
+          <div class="brain-card" id="growCard" role="group" aria-label="Companion growth" hidden>
+            <button id="growHead" class="mem-head" type="button" aria-expanded="true" aria-controls="growWrap">
+              <span class="bc-label">Companion growth</span>
+              <svg class="mem-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <div id="growWrap" class="mem-bodywrap"><div id="growBody" class="gr-body" aria-live="polite"></div></div>
+          </div>
+
           <div class="brain-card" id="memCard" role="group" aria-label="What SHERZ remembers">
             <button id="memHead" class="mem-head" type="button" aria-expanded="true" aria-controls="memBody">
               <span class="bc-label">What SHERZ remembers</span>
@@ -1859,6 +1867,80 @@ html.platform-ios body {
       btn.addEventListener('click', (e) => { e.stopPropagation(); if (pinned){ show(false); } else { show(true); pinned = true; } });
       document.addEventListener('click', (e) => { if (!pop.hidden && !pop.contains(e.target) && e.target !== btn) show(false); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden){ e.stopPropagation(); show(false); btn.focus(); } }, true);   // capture: Esc closes only the popup, not the whole panel
+    })();
+
+    // ── Living Companion: how far the bond has grown, what SHERZ learned about your style, your own rules, and what you taught it ──
+    (function companionUI(){
+      const card = $('growCard'), body = $('growBody'), head = $('growHead'); if (!card || !body || !head) return;
+      const KEY_OPEN = 'sherz_grow_open'; let data = null, mode = null;                 // mode: null | {t:'edit',id} | {t:'add'} | {t:'rule'} | {t:'del',k,id} | {t:'reset'}
+      const ls = { get(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }, set(k, v){ try{ localStorage.setItem(k, v); }catch(e){} } };
+      const A = (p, o) => fetchWithAuth(apiUrl('/api/companion' + p), o);
+      const opt = (m, b) => ({ method: m, headers: { 'Content-Type': 'application/json' }, body: b ? JSON.stringify(b) : undefined });
+      const X = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>';
+      const PEN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+      const BIN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>';
+      const setOpen = (open, remember) => { head.setAttribute('aria-expanded', open ? 'true' : 'false'); $('growWrap').hidden = !open; card.classList.toggle('collapsed', !open); if (remember) ls.set(KEY_OPEN, open ? '1' : '0'); };
+      const acts = (k, id) => (mode && mode.t === 'del' && mode.k === k && mode.id === id)
+        ? '<div class="mem-actions"><button type="button" class="mem-btn txt danger" data-act="' + k + '-yes" data-id="' + esc(id) + '">Forget</button><button type="button" class="mem-btn txt" data-act="cancel">Keep</button></div>'
+        : '<div class="mem-actions">' + (k === 'taught' ? '<button type="button" class="mem-btn" data-act="taught-edit" data-id="' + esc(id) + '" aria-label="Edit">' + PEN + '</button>' : '') + '<button type="button" class="mem-btn" data-act="' + k + '-del" data-id="' + esc(id) + '" aria-label="Delete">' + BIN + '</button></div>';
+      const taughtForm = (t) => '<div class="gr-form" data-form="taught"><input class="gr-in" id="grTitle" maxlength="60" placeholder="Name" aria-label="Name" value="' + esc(t ? t.title : '') + '">' +
+        '<input class="gr-in" id="grWhen" maxlength="120" placeholder="When (optional)" aria-label="When (optional)" value="' + esc(t ? t.trigger : '') + '">' +
+        '<textarea class="gr-in" id="grSteps" rows="4" maxlength="1300" placeholder="Steps, one per line" aria-label="Steps, one per line">' + esc(t ? t.steps.join('\n') : '') + '</textarea>' +
+        '<div class="gr-err" id="grErr" role="alert" hidden></div><div class="mem-actions mem-actions-row"><button type="button" class="mem-btn txt" data-act="taught-save" data-id="' + esc(t ? t.id : '') + '">Save</button><button type="button" class="mem-btn txt" data-act="cancel">Cancel</button></div></div>';
+      function paint(){
+        if (!data) return;
+        const d = data, pct = Math.round((d.progress || 0) * 100), last = (d.milestones || [])[0];
+        let h = '<div class="gr-stage"><span class="gr-pill gr-s-' + esc(d.stage) + '">' + esc(d.stageLabel) + '</span><span class="gr-days">Day ' + Math.max(1, d.days || 1) + '</span></div>' +
+          '<div class="gr-bar" role="progressbar" aria-label="Growth" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '"><i style="width:' + pct + '%"></i></div>' +
+          (last ? '<div class="gr-last">' + esc(last.label) + '</div>' : '');
+        h += '<div class="gr-h"><span>How I’ve adapted to you</span></div>';
+        h += (d.traits || []).length ? '<div class="gr-chips">' + d.traits.map((t) => '<span class="gr-chip' + (t.explicit ? ' on' : '') + '">' + esc(t.label) + '<button type="button" data-act="trait-del" data-key="' + esc(t.key) + '" aria-label="Forget">' + X + '</button></span>').join('') + '</div>' : '<p class="gr-empty">Still getting to know your style…</p>';
+        h += '<div class="gr-h"><span>Your rules</span><button type="button" class="gr-add" data-act="rule-open">+ Add</button></div>';
+        if (mode && mode.t === 'rule') h += '<div class="gr-form" data-form="rule"><input class="gr-in" id="grRule" maxlength="200" placeholder="e.g. Call me Ali" aria-label="Rule"><div class="gr-err" id="grErr" role="alert" hidden></div><div class="mem-actions mem-actions-row"><button type="button" class="mem-btn txt" data-act="rule-save">Save</button><button type="button" class="mem-btn txt" data-act="cancel">Cancel</button></div></div>';
+        h += (d.rules || []).length ? (d.rules).map((r) => '<div class="mem-row gr-row"><div class="mem-body"><span>' + esc(r.text) + '</span></div>' + acts('rule', r.id) + '</div>').join('') : (mode && mode.t === 'rule' ? '' : '<p class="gr-empty">Nothing yet. Tell me how you like things.</p>');
+        h += '<div class="gr-h"><span>Taught to me</span><button type="button" class="gr-add" data-act="taught-open">+ Teach</button></div>';
+        if (mode && mode.t === 'add') h += taughtForm(null);
+        h += (d.taught || []).length ? d.taught.map((t) => (mode && mode.t === 'edit' && mode.id === t.id) ? taughtForm(t) :
+          '<div class="mem-row gr-row"><div class="mem-body"><b>' + esc(t.title) + '</b><span>' + esc(t.trigger ? t.trigger : (t.steps.length === 1 ? '1 step' : t.steps.length + ' steps')) + '</span></div>' + acts('taught', t.id) + '</div>').join('') : (mode && mode.t === 'add' ? '' : '<p class="gr-empty">Nothing taught yet. Show me a habit or a routine.</p>');
+        if ((d.traits || []).length) h += mode && mode.t === 'reset' ? '<div class="gr-foot"><span>Forget everything I learned about your style?</span><button type="button" class="mem-btn txt danger" data-act="reset-yes">Forget</button><button type="button" class="mem-btn txt" data-act="cancel">Keep</button></div>' : '<div class="gr-foot"><button type="button" class="gr-link" data-act="reset">Forget what I learned about my style</button></div>';
+        body.innerHTML = h;
+        const f = body.querySelector('.gr-in'); if (f && mode && /^(add|edit|rule)$/.test(mode.t)) f.focus();
+      }
+      async function load(){
+        await authReady;
+        try{
+          const r = await A('/'); const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok || !d.available){ card.hidden = true; return; }
+          data = d; card.hidden = false; if (!card.dataset.init){ card.dataset.init = '1'; const s = ls.get(KEY_OPEN); setOpen(s === null ? true : s === '1', false); }
+          if (!mode) paint();
+        }catch(e){ /* keep what is shown */ }
+      }
+      async function send(path, method, payload){
+        const err = () => { const e = $('grErr'); if (e){ e.textContent = 'Could not save. Check the connection and try again.'; e.hidden = false; } };
+        try{ const r = await A(path, opt(method, payload)); const d = await r.json().catch(() => ({})); if (!r.ok || !d.ok){ if (r.status === 400 && d.error){ const e = $('grErr'); if (e){ e.textContent = d.error; e.hidden = false; } } else err(); return false; } data = d; mode = null; paint(); return true; }catch(e){ err(); return false; }
+      }
+      head.addEventListener('click', () => setOpen(head.getAttribute('aria-expanded') !== 'true', true));
+      body.addEventListener('click', async (e) => {
+        const b = e.target.closest('button'); if (!b || !b.dataset.act) return; const a = b.dataset.act, id = b.dataset.id || '';
+        if (a === 'cancel'){ mode = null; paint(); }
+        else if (a === 'trait-del'){ b.disabled = true; await send('/traits/' + encodeURIComponent(b.dataset.key), 'DELETE'); }
+        else if (a === 'rule-del' || a === 'taught-del'){ mode = { t: 'del', k: a.split('-')[0], id }; paint(); }
+        else if (a === 'rule-yes') await send('/rules/' + encodeURIComponent(id), 'DELETE');
+        else if (a === 'taught-yes') await send('/taught/' + encodeURIComponent(id), 'DELETE');
+        else if (a === 'rule-open'){ mode = { t: 'rule' }; paint(); }
+        else if (a === 'rule-save'){ const v = ($('grRule').value || '').trim(); if (v) await send('/rules', 'POST', { text: v }); }
+        else if (a === 'taught-open'){ mode = { t: 'add' }; paint(); }
+        else if (a === 'taught-edit'){ mode = { t: 'edit', id }; paint(); }
+        else if (a === 'taught-save'){
+          const title = ($('grTitle').value || '').trim(); if (!title){ $('grTitle').focus(); return; }
+          const payload = { title, trigger: ($('grWhen').value || '').trim(), steps: ($('grSteps').value || '').split(/\n+/).map((x) => x.trim()).filter(Boolean).slice(0, 8) };
+          await (id ? send('/taught/' + encodeURIComponent(id), 'PATCH', payload) : send('/taught', 'POST', payload));
+        }
+        else if (a === 'reset'){ mode = { t: 'reset' }; paint(); }
+        else if (a === 'reset-yes') await send('/reset-style', 'POST');
+      });
+      window.__sherzCompanionRefresh = () => { if (!mode) load(); };
+      load();
     })();
 
     // ── "What SHERZ remembers": the person can read, correct and delete every remembered item ──
@@ -3569,7 +3651,8 @@ html.platform-ios body {
       if (!q && !opts.file) return;
       lastTurnSource = (source === 'voice') ? 'voice' : 'text';
       if (window.__sherzPushNudge) window.__sherzPushNudge();     // notifications: one polite, one-time ask after a few messages
-      if (window.__sherzMemRefresh){ setTimeout(window.__sherzMemRefresh, 6000); setTimeout(window.__sherzMemRefresh, 16000); }     // memory is extracted in the background a few seconds after the reply
+      if (window.__sherzMemRefresh){ setTimeout(window.__sherzMemRefresh, 6000); setTimeout(window.__sherzMemRefresh, 16000); }
+      if (window.__sherzCompanionRefresh){ setTimeout(window.__sherzCompanionRefresh, 7000); setTimeout(window.__sherzCompanionRefresh, 17000); }     // memory is extracted in the background a few seconds after the reply
       let wd = null, timedOut = false, streamWrap = null;      // watchdog: never leave the dots spinning forever
 
       try{

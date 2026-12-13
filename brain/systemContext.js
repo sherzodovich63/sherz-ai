@@ -21,7 +21,8 @@ import { serveEarly } from '../lib/memory/voiceContext.js';   // batch: in-memor
 import { voiceFacts } from '../lib/memory/voiceFacts.js';
 import { buildCorePersonaBlock } from './corePersona.js';
 import { toneFor } from './tone.js'; // batch: emotion + tone adapter // ✅ Core persona directive (pushback + protective tact)
-import { composeSystemPrompt } from './workMode.js'; // ✅ Project → Work/Engineering mode
+import { composeSystemPrompt } from './workMode.js';
+import { getCompanionBlock } from '../lib/companionGrowth.js';   // Living Companion block // ✅ Project → Work/Engineering mode
 
 /**
  * Builds the full memory-aware system prompt: user profile, emotion
@@ -242,12 +243,14 @@ export async function buildFullSystemContext({
 
   // Work mode swaps the friend-mode overlay + per-turn response instruction (short, comforting answers) for
   // the engineering block; persona, safety and long-term memory are unchanged.
+  let companionBlock = '';
+  try { if (!workMode) companionBlock = await getCompanionBlock({ userId, userText }); } catch (e) { /* growth never blocks a reply */ }
   const systemPrompt = composeSystemPrompt({
     base: baseSystemPrompt,
     persona: buildCorePersonaBlock(),
     policyOverlay,
     responseInstruction,
-    memory: faza5MemoryBlock,
+    memory: [faza5MemoryBlock, companionBlock].filter(Boolean).join('\n\n'),
     workMode,
   });
 

@@ -29,6 +29,7 @@ enum EnergyPref {
 
 // --- Mavjud modellar (tartib bilan) ---
 model User {
+  companionProfile CompanionProfile?
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
   name      String?
@@ -750,4 +751,15 @@ model RevokedSession {
   createdAt DateTime @default(now())
 
   @@index([expiresAt])
+}
+
+model CompanionProfile {
+  userId    String   @id
+  growth    Json     @default("{}")   // { stage, turns, daysCount, factsCount, milestones[] }
+  balance   Json     @default("{}")   // { n, observed{}, recent{}, axes{}, rules[] }
+  taught    Json     @default("[]")   // [{ id, title, trigger, steps[], kind, at }]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)   // deleting the account deletes this too
 }

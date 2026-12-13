@@ -1,0 +1,13 @@
+// ✅ Living Companion (growth stage + personality balance + taught behaviors) — ADDITIVE: one new table, nothing existing changes.
+// 1) append the model below to prisma/schema.prisma   2) in `model User` add the line:   companionProfile CompanionProfile?
+// 3) npx prisma db push   (Neon dev first)   4) npx prisma generate / restart.  Until then the app works exactly as before (the feature stays off).
+model CompanionProfile {
+  userId    String   @id
+  growth    Json     @default("{}")   // { stage, turns, daysCount, factsCount, milestones[] }
+  balance   Json     @default("{}")   // { n, observed{}, recent{}, axes{}, rules[] }
+  taught    Json     @default("[]")   // [{ id, title, trigger, steps[], kind, at }]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)   // deleting the account deletes this too
+}

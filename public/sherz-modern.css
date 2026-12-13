@@ -1894,3 +1894,36 @@ html[data-theme="light"] #btnBrainPanel[aria-expanded="true"]{ color:#1d1840; ba
 .sp-other-actions{ display:flex; margin-top:4px; }
 .sp-other-box .sp-note{ min-height:0; margin-top:2px; }
 @media (max-width:520px){ .sp-other-actions .sp-gen-btn{ width:100%; } }
+
+/* ═══ COMPANION GROWTH — Brain panel card (stage, learned style, rules, taught behaviors) ═══ */
+#growCard[hidden]{ display:none; }
+.gr-body{ margin-top:10px; display:flex; flex-direction:column; gap:6px; }
+.gr-stage{ display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.gr-pill{ padding:3px 11px; border-radius:999px; font-size:12px; font-weight:700; border:1px solid var(--line); background:var(--glass-2); }
+.gr-pill.gr-s-learning{ border-color:rgba(var(--brain-rgb),.5); }
+.gr-pill.gr-s-mature{ border-color:rgba(var(--brain-rgb),.9); background:rgba(var(--brain-rgb),.22); }
+.gr-days{ font-size:11.5px; opacity:.6; }
+.gr-bar{ height:5px; border-radius:99px; background:var(--glass-2); overflow:hidden; }
+.gr-bar i{ display:block; height:100%; border-radius:99px; background:rgb(var(--brain-rgb)); transition:width .4s ease; }
+.gr-last{ font-size:12px; opacity:.7; }
+.gr-h{ display:flex; align-items:center; justify-content:space-between; margin-top:8px; font-size:10.5px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; opacity:.85; }
+.gr-h > span:first-child{ opacity:.62; }
+.gr-add, .gr-link{ background:none; border:0; color:inherit; font:inherit; font-size:12px; font-weight:600; letter-spacing:0; text-transform:none; cursor:pointer; opacity:.8; padding:4px 2px; min-height:28px; }
+.gr-add:hover, .gr-link:hover, .gr-add:focus-visible, .gr-link:focus-visible{ opacity:1; text-decoration:underline; }
+.gr-chips{ display:flex; flex-wrap:wrap; gap:5px; }
+.gr-chip{ display:inline-flex; align-items:center; gap:2px; padding:3px 4px 3px 10px; border-radius:999px; font-size:12px; border:1px solid var(--line); background:var(--glass); }
+.gr-chip.on{ border-color:rgba(var(--brain-rgb),.55); }
+.gr-chip button{ display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; border:0; background:none; color:inherit; opacity:.5; cursor:pointer; }
+.gr-chip button:hover, .gr-chip button:focus-visible{ opacity:1; background:var(--glass-2); }
+.gr-empty{ margin:0; font-size:12.5px; opacity:.6; }
+.gr-row .mem-body{ cursor:default; flex-direction:column; gap:1px; align-items:flex-start; }
+.gr-row .mem-body b{ max-width:100%; text-transform:none; letter-spacing:0; font-size:12.5px; opacity:.95; }
+.gr-row .mem-body span{ white-space:normal; width:100%; opacity:.75; }
+.gr-form{ display:flex; flex-direction:column; gap:6px; padding:8px; border-radius:11px; border:1px solid var(--line); background:var(--glass); }
+.gr-in{ width:100%; box-sizing:border-box; padding:7px 10px; border-radius:10px; border:1px solid var(--line); background:rgba(0,0,0,.22); color:inherit; font:inherit; font-size:16px; resize:vertical; }
+.gr-err{ font-size:12px; color:#fca5a5; }
+.gr-err[hidden]{ display:none; }
+.gr-foot{ display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-top:6px; font-size:12px; }
+html[data-theme="light"] .gr-in{ background:rgba(255,255,255,.8); }
+html[data-theme="light"] .gr-err{ color:#b91c1c; }
+/* END companion growth */
