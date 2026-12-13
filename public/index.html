@@ -1405,8 +1405,8 @@ html.platform-ios body {
 
     <div class="composer">
         <div class="input-pill">
-            <input type="file" id="fileInput" style="display: none;" accept="image/*">
-            <button id="attachBtn" class="icon-btn attach-plus" type="button" title="Attach a picture" aria-label="Attach a picture"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+            <input type="file" id="fileInput" style="display: none;" accept="image/*,video/*" multiple>
+            <button id="attachBtn" class="icon-btn attach-plus" type="button" title="Attach pictures or a video" aria-label="Attach pictures or a video"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <textarea id="text" class="ta" rows="1" placeholder="Got a problem? We'll solve it together."></textarea>
 
             <button id="pillMic" class="icon-btn pill-mic" type="button" title="Talk" aria-label="Talk"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
@@ -2598,7 +2598,7 @@ html.platform-ios body {
     // Bubbles
     // =========================
     // ---- Image attachments (multimodal) -------------------------------------------------
-    const IMG_MARK_RE = /^\u{1F4F7} \[image\]\s*/u;          // what the server stores in history for a picture turn
+    const IMG_MARK_RE = /^(?:\u{1F4F7}|\u{1F39E}\uFE0F?) \[[^\]\n]*\]\s*/u;          // what the server stores in history for a picture turn
     const IMG_MARK = '\u{1F4F7}';
     // Shrink big photos before upload (max 1600px JPEG) — phones send 5-12 MB originals.
     function fileToDataUrl(file){
@@ -2619,15 +2619,59 @@ html.platform-ios body {
         return new File([blob], (file.name||'photo').replace(/\.\w+$/,'') + '.jpg', { type:'image/jpeg' });
       }catch(_){ return file; }
     }
+    // Video → a few frames (+ the spoken words) done here in the browser; pictures → shrunk as before. Returns a list of Files, or null (opts.prepErr says why).
+    async function transcribeVideo(file){
+      const M = window.__sherzMedia;
+      const attempts = [];
+      if (file.size <= 24*1024*1024) attempts.push(async ()=>({ blob: file, name: /webm/i.test(file.type) ? 'video.webm' : 'video.mp4' }));
+      if (M && M.audioWav && file.size <= 150*1024*1024) attempts.push(async ()=>{ const b = await M.audioWav(file); return b ? { blob: b, name: 'audio.wav' } : null; });
+      for (const make of attempts){
+        try{
+          const a = await make(); if (!a) continue;
+          const fd = new FormData(); fd.append('file', a.blob, a.name);
+          try{ const h = window.SherzI18n && window.SherzI18n.lang; if (h) fd.append('hint', h); }catch(e){}
+          const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 30000);
+          try{
+            const r = await fetchWithAuth(apiUrl('/api/stt'), { method:'POST', body: fd, signal: ctl.signal });
+            if (!r.ok) continue;
+            const j = await r.json().catch(()=>null);
+            const text = j && j.ok && j.text ? String(j.text).trim() : '';
+            if (text.length >= 3) return text;
+            return '';
+          } finally { clearTimeout(t); }
+        }catch(e){ /* try the next way */ }
+      }
+      return '';
+    }
+    async function prepareMedia(opts){
+      try{
+        const list = (opts.files && opts.files.length ? opts.files : [opts.file]).filter(Boolean);
+        const M = window.__sherzMedia;
+        if (list.length === 1 && M && M.isVideo(list[0])){
+          const f = list[0];
+          const [fr, said] = await Promise.all([ M.frames(f, 8, 768), transcribeVideo(f) ]);
+          opts.info = { kind:'video', name: f.name, seconds: Math.round(fr.seconds), transcript: said };
+          return fr.frames;
+        }
+        const out = [];
+        for (const f of list.slice(0, 4)) out.push(await prepareImage(f));
+        opts.info = { kind:'photos', names: list.map(f=>f.name) };
+        return out;
+      }catch(e){
+        opts.prepErr = e && e.message === 'too_long' ? 'That video is longer than 5 minutes. Please choose a shorter one.' : 'I could not read that file. Try an MP4 or MOV from your phone, or a picture.';
+        return null;
+      }
+    }
     // One place builds the request: multipart when a picture is attached, JSON otherwise.
-    function buildChatRequest(q, file, expert){
+    function buildChatRequest(q, file, expert, info){
       const uiLang = (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en');          // the language picked in Appearance, or the device language
       histCache.delete(currentConvId);                              // a new turn is about to be saved: the cached copy of this thread would miss it
       const base = { message: q, userId: GUEST_ID, conversationId: currentConvId || 'new', lang: uiLang };
       if (expert) base.expertMode = true;                         // "/agent …" → Expert Mode, where the model may PROPOSE plans
       if (file){
         const fd = new FormData();                               // NB: no manual Content-Type — the browser adds the boundary
-        fd.append('image', file, file.name || 'photo.jpg');
+        (Array.isArray(file) ? file : [file]).forEach((f, i) => fd.append('image', f, f.name || ('photo' + (i + 1) + '.jpg')));   // several pictures / video frames share the field name
+        if (info) fd.append('mediaInfo', JSON.stringify(info));
         Object.keys(base).forEach(k=>fd.append(k, String(base[k])));
         return { headers:{}, body: fd };
       }
@@ -2649,27 +2693,122 @@ html.platform-ios body {
       const slash = /^\/agent\b\s*/i.exec(msg);                  // "/agent make a note called ideas.md …"
       if (slash){ expert = true; msg = msg.slice(slash[0].length).trim(); }
       if (!msg && !file) return;
-      const thumb = file ? await fileToDataUrl(file).catch(()=>null) : null;   // data: URL so the bubble thumbnail can't be CSP-blocked
-      setOrbChatActive(true);                                    // user's own message — shrink the orb
-      addUser(msg, thumb);
-      if (msg) setMoodUI(detectMood(msg));
+      const files = file ? (att.getAll ? att.getAll() : [file]) : [];
       const sent = ta.value;
-      sendToServer(msg, 'text', { file, expert, onAccepted: ()=>{
-        if (file && att && att.get && att.get() === file) att.clear();   // clear the preview only once the server took it
-        if (ta.value === sent) ta.value = '';
+      // Clear the composer the moment Send is pressed (text + attachment preview) so nothing lingers.
+      ta.value = '';
+      if (file && att.clear) att.clear();
+      setOrbChatActive(true);                                    // user's own message — shrink the orb
+      const bubble = addUser(msg, null, files.length ? { pending: true } : null);
+      if (msg) setMoodUI(detectMood(msg));
+      if (bubble && files.length) fillUserMedia(bubble, files);  // thumbnails fill in a moment later (not awaited)
+      sendToServer(msg, 'text', { file, files, expert, onRejected: ()=>{
+        // the server/preparation refused the media: give the person their text and attachment back so they can fix and resend
+        if (!ta.value) ta.value = sent;
+        if (files.length && att.restore && !att.get()) att.restore(files);
       }});
-      if (!file) ta.value = '';                                  // text-only: clear instantly as before
     }
 
-    function addUser(text, imgUrl){
+    function addUser(text, imgUrl, media){
       const wrap = document.createElement('div');
       wrap.className = 'bubble me';
       wrap._raw = String(text || '');
       const img = imgUrl ? `<img class="msg-img" src="${imgUrl}" alt="Rasm">` : '';
-      wrap.innerHTML = `${img}${text ? renderLiteMd(text) : ''}<span class="time">${fmtTime()}</span>`;
+      const box = media && media.pending ? '<div class="msg-media-box pending"></div>' : '';
+      wrap.innerHTML = `${img}${box}${text ? renderLiteMd(text) : ''}<span class="time">${fmtTime()}</span>`;
       feed.appendChild(wrap);
       feed.scrollTop = feed.scrollHeight;
+      return wrap;
     }
+
+    // ── Sent pictures / videos: thumbnails in the bubble that open in a viewer ─────────────────────
+    // The media itself is never stored on the server (only a short note), so the sender's own copy is kept here for this session.
+    async function fillUserMedia(wrap, files){
+      const box = wrap.querySelector('.msg-media-box'); if (!box) return;
+      const M = window.__sherzMedia, items = [];
+      try{
+        if (files.length === 1 && M && M.isVideo(files[0])){
+          const poster = await M.poster(files[0]).catch(()=>null);
+          items.push({ kind:'video', src: URL.createObjectURL(files[0]), thumb: poster, name: files[0].name });
+        } else {
+          for (const f of files.slice(0, 4)){
+            const u = await fileToDataUrl(f).catch(()=>null);     // data: URL — blob: images can be blocked by CSP
+            if (u) items.push({ kind:'image', src: u, thumb: u, name: f.name });
+          }
+        }
+      }catch(e){}
+      if (!items.length){ box.remove(); return; }
+      wrap._media = items;
+      box.className = 'msg-media-box n' + Math.min(items.length, 4);
+      box.textContent = '';
+      items.forEach((it, i)=>{
+        const b = document.createElement('div');
+        b.className = 'msg-media' + (it.kind === 'video' ? ' is-video' : '');
+        b.tabIndex = 0; b.setAttribute('role', 'button');
+        b.setAttribute('aria-label', (it.kind === 'video' ? 'Play video ' : 'Open picture ') + (it.name || ''));
+        b.dataset.i = String(i);
+        if (it.thumb){ const im = document.createElement('img'); im.src = it.thumb; im.alt = it.name || ''; im.draggable = false; b.appendChild(im); }
+        if (it.kind === 'video'){ const p = document.createElement('span'); p.className = 'msg-play'; p.textContent = '\u25B6'; b.appendChild(p); }
+        box.appendChild(b);
+      });
+      feed.scrollTop = feed.scrollHeight;
+    }
+    function openMediaViewer(items, start, opener){
+      let v = document.getElementById('mediaViewer');
+      if (!v){
+        v = document.createElement('div'); v.id = 'mediaViewer'; v.className = 'mv'; v.hidden = true;
+        v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', 'Media viewer');
+        v.innerHTML = '<button type="button" class="mv-close" aria-label="Close">\u2715</button><button type="button" class="mv-nav mv-prev" aria-label="Previous">\u2039</button><div class="mv-stage"></div><button type="button" class="mv-nav mv-next" aria-label="Next">\u203A</button><div class="mv-count"></div>';
+        document.body.appendChild(v);
+      }
+      const stage = v.querySelector('.mv-stage'), count = v.querySelector('.mv-count'), prev = v.querySelector('.mv-prev'), next = v.querySelector('.mv-next');
+      let i = Math.max(0, Math.min(start || 0, items.length - 1));
+      const stop = ()=>{ const vd = stage.querySelector('video'); if (vd){ try{ vd.pause(); }catch(_){} vd.removeAttribute('src'); try{ vd.load(); }catch(_){} } stage.textContent = ''; };
+      function show(){
+        stop(); const it = items[i];
+        if (it.kind === 'video'){
+          const vd = document.createElement('video'); vd.src = it.src; vd.controls = true; vd.autoplay = true; vd.playsInline = true; if (it.thumb) vd.poster = it.thumb;
+          stage.appendChild(vd); const pr = vd.play(); if (pr && pr.catch) pr.catch(()=>{});
+        } else {
+          const im = document.createElement('img'); im.src = it.src; im.alt = it.name || ''; im.draggable = false;
+          im.addEventListener('click', ()=> stage.classList.toggle('zoom'));   // tap / click: fit ↔ full size
+          stage.classList.remove('zoom'); stage.appendChild(im);
+        }
+        count.textContent = items.length > 1 ? (i + 1) + ' / ' + items.length : '';
+        prev.hidden = next.hidden = items.length < 2;
+      }
+      function close(){ stop(); v.hidden = true; document.removeEventListener('keydown', onKey, true); v.onclick = null; if (opener && opener.focus) try{ opener.focus(); }catch(_){} }
+      function go(d){ i = (i + d + items.length) % items.length; show(); }
+      function onKey(e){
+        if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); close(); }
+        else if (e.key === 'ArrowLeft' && items.length > 1){ e.preventDefault(); go(-1); }
+        else if (e.key === 'ArrowRight' && items.length > 1){ e.preventDefault(); go(1); }
+      }
+      v.onclick = (e)=>{
+        if (e.target.closest('.mv-close') || e.target === v || e.target === stage) close();
+        else if (e.target.closest('.mv-prev')) go(-1);
+        else if (e.target.closest('.mv-next')) go(1);
+      };
+      document.addEventListener('keydown', onKey, true);
+      v.hidden = false; show(); v.querySelector('.mv-close').focus();
+    }
+    document.addEventListener('click', (e)=>{
+      const m = e.target.closest && e.target.closest('.msg-media'); if (!m) return;
+      const bub = m.closest('.bubble'); if (!bub || !bub._media) return;
+      openMediaViewer(bub._media, Number(m.dataset.i) || 0, m);
+    });
+    document.addEventListener('keydown', (e)=>{
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const m = e.target.closest && e.target.closest('.msg-media'); if (!m) return;
+      e.preventDefault(); m.click();
+    });
+    // a small visible note (attachment problems used to be console-only)
+    window.__sherzNote = function(text){
+      let n = document.getElementById('sherzNote');
+      if (!n){ n = document.createElement('div'); n.id = 'sherzNote'; n.className = 'sherz-note'; n.setAttribute('role', 'status'); document.body.appendChild(n); }
+      n.textContent = String(text || ''); n.classList.add('show');
+      clearTimeout(n._t); n._t = setTimeout(()=> n.classList.remove('show'), 3200);
+    };
 
     // AI bubble (typewriter) + ✅ stable width
     async function addAiTypewriter(text, opts = {}){
@@ -3661,8 +3800,12 @@ html.platform-ios body {
         activeTurnAbort = turnAbort;
         const armWatchdog = () => { clearTimeout(wd); wd = setTimeout(()=>{ timedOut = true; try{ turnAbort.abort(); }catch(_){} }, 45000); };
         armWatchdog();
-        if (opts.file && !opts.prepared) opts.prepared = await prepareImage(opts.file);
-        const req = buildChatRequest(q, opts.prepared || null, opts.expert);
+        if (opts.file && !opts.prepared){
+          opts.prepared = await prepareMedia(opts);
+          armWatchdog();                                        // video preparation can take a few seconds
+          if (!opts.prepared){ hideTyping(); setStatus('idle'); if (opts.onRejected) opts.onRejected(); return addError(opts.prepErr || 'I could not read that file.'); }
+        }
+        const req = buildChatRequest(q, opts.prepared || null, opts.expert, opts.info);
         const r = await fetchWithAuth(apiUrl('/api/chat-stream'), {
           method:'POST',
           headers: req.headers,
@@ -3670,10 +3813,11 @@ html.platform-ios body {
           body: req.body
         });
 
-        if (!r.ok && opts.file && [400,413,415].includes(r.status)){
+        if (!r.ok && opts.file && [400,413,415,429].includes(r.status)){
           // The server rejected the picture itself — retrying elsewhere would only repeat that.
           let why = ''; try{ why = (await r.json()).error || ''; }catch(_){}
           hideTyping(); setStatus('idle');
+          if (opts.onRejected) opts.onRejected();
           return addError(why || (r.status === 413 ? 'Rasm juda katta.' : 'Rasm qabul qilinmadi.'));
         }
         if (!r.ok || !r.body){
@@ -3829,7 +3973,7 @@ html.platform-ios body {
     // request+typewriter behavior the app used before streaming existed.
     async function sendToServerFallback(q, opts){
       opts = opts || {};
-      const req = buildChatRequest(q, opts.prepared || opts.file || null, opts.expert);
+      const req = buildChatRequest(q, opts.prepared || (opts.file && !(window.__sherzMedia && window.__sherzMedia.isVideo(opts.file)) ? opts.file : null), opts.expert, opts.info);
       const r = await fetchWithAuth(apiUrl('/api/chat'), {
         method:'POST',
         headers: req.headers,
@@ -4644,7 +4788,7 @@ function hideProactiveReturnToast(){
       wrap.className = role === 'ai' ? 'bubble ai hist hb' : 'bubble me hb';    // hb = "history bubble" (both sides)
       if (id) wrap.dataset.mid = id;          // server message id → needed to delete it
       let body = String(text || ''), chip = '';
-      if (IMG_MARK_RE.test(body)){ body = body.replace(IMG_MARK_RE,''); chip = '<div class="msg-img-chip">\u{1F4F7} Rasm</div>'; }
+      if (IMG_MARK_RE.test(body)){ body = body.replace(IMG_MARK_RE,''); chip = '<div class="msg-img-chip">' + (/^\u{1F39E}/u.test(text) ? '\u{1F39E}\uFE0F Video' : '\u{1F4F7} Rasm') + '</div>'; }
       wrap._raw = body;
       wrap.innerHTML = `${chip}${body ? renderLiteMd(body) : ''}<span class="time">${fmtTime(new Date(ts || Date.now()))}</span>`;
       return wrap;

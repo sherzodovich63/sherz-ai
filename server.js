@@ -1873,7 +1873,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
 
     const messages = [
       ...history,
-      { role: 'user', content: clean || (image ? IMAGE_ONLY_PROMPT : clean) },
+      { role: 'user', content: clean || (image ? (image.meta && image.meta.kind === 'video' ? VIDEO_ONLY_PROMPT : IMAGE_ONLY_PROMPT) : clean) },
     ];
 
     if (guestReady) await guestReady;   // week2: the user row must exist before anything below writes for this person
@@ -1882,7 +1882,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     // compaction) stays identical for both paths; only which function
     // actually talks to the model differs.
     const brainResult = expertMode
-      ? await runExpertTurn({ userId, messages, prisma, image: image ?? null, onToken, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
+      ? await runExpertTurn({ userId, messages, prisma, image: Array.isArray(image) ? image[0] : (image ?? null), onToken, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
       : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, workMode, lang, voice });
 
     let said = brainResult?.content || brainResult?.said || null;
@@ -1897,7 +1897,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     try {
       // ✅ FIX: Message.text is the real column (confirmed via schema.prisma) —
       // 'content' never existed on this model, hence "missing text: String" every time
-      await saveTurn(prisma, { userId, conversationId, userText: image ? chatImageNote(clean) : clean, aiText: said });
+      await saveTurn(prisma, { userId, conversationId, userText: image ? chatImageNote(clean, image) : clean, aiText: said });
     } catch (saveErr) {
       console.warn('[brain.llm] message save failed (non-fatal):', saveErr.message);
     }
@@ -2132,7 +2132,7 @@ app.post('/api/messages/delete', async (req, res) => {
   }
 });
 
-import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT } from './lib/chatImage.js'; // ✅ picture + text turns
+import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js'; // ✅ picture + text turns
 import { prismaOptions, startWarmup } from './lib/db/warm.js';
 const chatImage = chatImageMiddleware();
 

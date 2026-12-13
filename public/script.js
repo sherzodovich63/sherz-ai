@@ -129,12 +129,16 @@ const removeImageBtn = document.getElementById('remove-image-btn');
 // The picture lives in #fileInput.files[0]; the preview strip above the composer is just a view of it.
 // index.html reads it through window.__sherzAttachment when you press Send and sends it together with the text.
 const ATTACH_MAX_BYTES = 25 * 1024 * 1024;        // raw pick limit; big photos are shrunk before upload
+const ATTACH_MAX_PHOTOS = 4;                      // pictures per message
+const ATTACH_MAX_VIDEO_BYTES = 300 * 1024 * 1024; // a video is never uploaded whole — only a few frames (+ its sound) are
+const ATTACH_MAX_VIDEO_SECONDS = 300;             // 5 minutes
 let attachPreviewUrl = null;
 
 function attachmentNotice(msg) {
     // light, non-blocking message (the page has its own toast later; fall back to console)
     try { if (typeof window.__sherzToast === 'function') return window.__sherzToast(msg); } catch (e) {}
     console.warn('[attachment]', msg);
+    try { if (window.__sherzNote) window.__sherzNote(msg); } catch (e) {}
 }
 
 function getAttachment() {
@@ -147,9 +151,82 @@ function clearAttachment() {
     if (imagePreview) imagePreview.removeAttribute('src');
     if (imagePreviewContainer) imagePreviewContainer.style.display = 'none';
     if (attachBtn) attachBtn.style.color = '';           // paperclip back to normal
+    showAttachBadge('');
     if (attachPreviewUrl) { try { URL.revokeObjectURL(attachPreviewUrl); } catch (e) {} attachPreviewUrl = null; }
 }
-window.__sherzAttachment = { get: getAttachment, clear: clearAttachment };
+function getAllAttachments() { return Array.from((fileInput && fileInput.files) || []); }
+// Put a list of files into the picker (used to bring an attachment back after a failed send, and by paste).
+function setAttachmentFiles(list) {
+    if (!fileInput) return false;
+    try {
+        const dt = new DataTransfer();
+        list.forEach((f) => dt.items.add(f));
+        fileInput.files = dt.files;
+    } catch (e) { return false; }
+    fileInput.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+}
+window.__sherzAttachment = { get: getAttachment, getAll: getAllAttachments, clear: clearAttachment, restore: setAttachmentFiles };
+
+// Paste (Ctrl+V / long-press → Paste): a copied picture or video lands in the composer exactly like a picked file.
+const PASTE_TYPES = { png:'image/png', jpg:'image/jpeg', jpeg:'image/jpeg', webp:'image/webp', gif:'image/gif', bmp:'image/bmp', heic:'image/heic', heif:'image/heif', mp4:'video/mp4', mov:'video/quicktime', webm:'video/webm', m4v:'video/mp4' };
+function addPastedFiles(files) {
+    const stamp = Date.now();
+    files = files.map((f, i) => {                              // clipboard pictures are all called "image.png" — give each a real name
+        if (f.name && !/^image\.\w+$/i.test(f.name)) return f;
+        const ext = (f.type.split('/')[1] || 'png').split(';')[0].replace('jpeg', 'jpg');
+        return new File([f], (/^video/i.test(f.type) ? 'pasted-video-' : 'pasted-picture-') + stamp + '-' + (i + 1) + '.' + ext, { type: f.type, lastModified: stamp });
+    });
+    const current = getAllAttachments();
+    if (!current.length) return void setAttachmentFiles(files);
+    if (current.some(isVideoFile) || files.some(isVideoFile)) return attachmentNotice('Choose one video, or up to ' + ATTACH_MAX_PHOTOS + ' pictures — not both.');
+    if (current.length + files.length > ATTACH_MAX_PHOTOS) return attachmentNotice('You can attach up to ' + ATTACH_MAX_PHOTOS + ' pictures at once.');
+    setAttachmentFiles(current.concat(files));
+}
+// Some apps / pages put a copied picture on the clipboard only as HTML (<img src="…">), with no image data. Read those too.
+async function picturesFromPastedHtml(html) {
+    const out = [];
+    let srcs = [];
+    try { srcs = Array.from(new DOMParser().parseFromString(html, 'text/html').images).map((im) => im.getAttribute('src')).filter(Boolean); } catch (e) {}
+    for (const src of srcs.slice(0, ATTACH_MAX_PHOTOS)) {
+        if (!/^(data:image\/|blob:|https?:\/\/|\/)/i.test(src)) continue;
+        try {
+            const r = await fetch(src);
+            if (!r.ok) continue;
+            const b = await r.blob();
+            if (/^image\//i.test(b.type)) out.push(new File([b], 'image.' + (b.type.split('/')[1] || 'png').split(';')[0].replace('jpeg', 'jpg'), { type: b.type }));
+        } catch (e) { /* blocked by the other site (CORS) — handled below */ }
+    }
+    return out;
+}
+// Registered on window in the CAPTURE phase, so no other handler on the page can swallow it first.
+window.addEventListener('paste', (ev) => {
+    if (ev.__sherzPaste) return;
+    ev.__sherzPaste = true;
+    const t = ev.target;
+    const field = t && t.closest ? t.closest('input, textarea, [contenteditable="true"]') : null;
+    if (field && field.id !== 'text') return;                 // other inputs keep their normal paste
+    const cd = ev.clipboardData;
+    if (!cd) return;
+    let files = Array.from(cd.files || []);
+    if (!files.length && cd.items) files = Array.from(cd.items).filter((i) => i.kind === 'file').map((i) => i.getAsFile()).filter(Boolean);
+    files = files.map((f) => {                                // a file with no type (some apps) — go by its extension
+        if (f.type) return f;
+        const ext = (String(f.name).split('.').pop() || '').toLowerCase();
+        return PASTE_TYPES[ext] ? new File([f], f.name, { type: PASTE_TYPES[ext], lastModified: f.lastModified }) : f;
+    }).filter((f) => /^(image|video)\//i.test(f.type || ''));
+    if (files.length) { ev.preventDefault(); return addPastedFiles(files); }
+    // no files: maybe a picture that travels as HTML only (and no text of its own)
+    let html = '', plain = '';
+    try { html = cd.getData('text/html') || ''; plain = (cd.getData('text/plain') || '').trim(); } catch (e) {}
+    if (html && /<img\b/i.test(html) && !plain) {
+        ev.preventDefault();
+        picturesFromPastedHtml(html).then((got) => {
+            if (got.length) addPastedFiles(got);
+            else attachmentNotice('I could not read that picture from the clipboard. Save it and attach it with +.');
+        });
+    }
+}, true);
 
 if (attachBtn) {
     attachBtn.addEventListener('click', () => {
@@ -157,21 +234,120 @@ if (attachBtn) {
     });
 }
 
+// ── Media helpers: video → a few evenly spaced frames (+ a poster, + a small WAV of the sound) — all done in the browser ──
+function isVideoFile(f) { return !!f && (/^video\//i.test(f.type || '') || /\.(mp4|mov|m4v|webm|3gp|mkv)$/i.test(f.name || '')); }
+
+function openVideo(file) {
+    return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const v = document.createElement('video');
+        v.muted = true; v.playsInline = true; v.preload = 'auto'; v.setAttribute('playsinline', ''); v.crossOrigin = 'anonymous';
+        const done = (err) => { clearTimeout(t); v.onloadeddata = v.onerror = null; err ? (URL.revokeObjectURL(url), reject(err)) : resolve({ v, url }); };
+        const t = setTimeout(() => done(new Error('video_timeout')), 15000);
+        v.onloadeddata = () => done(null);
+        v.onerror = () => done(new Error('video_unreadable'));
+        v.src = url;
+        try { v.load(); } catch (e) {}
+    });
+}
+function seekVideo(v, time) {
+    return new Promise((resolve) => {
+        const t = setTimeout(resolve, 5000);
+        v.onseeked = () => { clearTimeout(t); resolve(); };
+        try { v.currentTime = time; } catch (e) { clearTimeout(t); resolve(); }
+    });
+}
+function frameToBlob(v, maxSide, quality) {
+    const w = v.videoWidth || 640, h = v.videoHeight || 360, k = Math.min(1, maxSide / Math.max(w, h));
+    const c = document.createElement('canvas'); c.width = Math.max(2, Math.round(w * k)); c.height = Math.max(2, Math.round(h * k));
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    return new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', quality));
+}
+// → { frames: File[], seconds }  (throws Error('too_long') / video_unreadable)
+async function extractVideoFrames(file, maxFrames, maxSide) {
+    const { v, url } = await openVideo(file);
+    try {
+        const d = v.duration;
+        if (!isFinite(d) || d <= 0) throw new Error('video_unreadable');
+        if (d > ATTACH_MAX_VIDEO_SECONDS) throw new Error('too_long');
+        const n = Math.max(2, Math.min(maxFrames || 8, Math.ceil(d)));
+        const base = (file.name || 'video').replace(/\.\w+$/, '');
+        const frames = [];
+        for (let i = 0; i < n; i++) {
+            await seekVideo(v, Math.min(d - 0.05, d * (i + 0.5) / n));
+            const blob = await frameToBlob(v, maxSide || 768, 0.78);
+            if (blob) frames.push(new File([blob], base + '-frame' + (i + 1) + '.jpg', { type: 'image/jpeg' }));
+        }
+        if (frames.length < 1) throw new Error('video_unreadable');
+        return { frames, seconds: d };
+    } finally { try { v.removeAttribute('src'); v.load(); } catch (e) {} URL.revokeObjectURL(url); }
+}
+async function videoPoster(file) {
+    const { v, url } = await openVideo(file);
+    try {
+        const d = isFinite(v.duration) ? v.duration : 0;
+        if (d) await seekVideo(v, Math.min(d * 0.1, 1));
+        const blob = await frameToBlob(v, 320, 0.7);
+        if (!blob) return null;
+        return await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = () => ok(null); r.readAsDataURL(blob); });
+    } catch (e) { return null; } finally { URL.revokeObjectURL(url); }
+}
+// The sound of a (big) video as a small 16 kHz mono WAV, so it can be transcribed without uploading the whole video.
+async function extractAudioWav(file) {
+    const AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!AC) return null;
+    const buf = await file.arrayBuffer();
+    const ctx = new AC(1, 16000, 16000);
+    const audio = await new Promise((ok, no) => { const p = ctx.decodeAudioData(buf, ok, no); if (p && p.catch) p.catch(no); });
+    const len = Math.min(audio.length, 16000 * 600);              // first 10 minutes at most
+    const mono = new Float32Array(len);
+    for (let c = 0; c < audio.numberOfChannels; c++) { const ch = audio.getChannelData(c); for (let i = 0; i < len; i++) mono[i] += ch[i] / audio.numberOfChannels; }
+    const out = new DataView(new ArrayBuffer(44 + len * 2));
+    const wr = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+    wr(0, 'RIFF'); out.setUint32(4, 36 + len * 2, true); wr(8, 'WAVE'); wr(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+    out.setUint32(24, 16000, true); out.setUint32(28, 32000, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); wr(36, 'data'); out.setUint32(40, len * 2, true);
+    for (let i = 0; i < len; i++) { const s = Math.max(-1, Math.min(1, mono[i])); out.setInt16(44 + i * 2, s < 0 ? s * 0x8000 : s * 0x7fff, true); }
+    const blob = new Blob([out], { type: 'audio/wav' });
+    return blob.size <= 24 * 1024 * 1024 ? blob : null;
+}
+window.__sherzMedia = { isVideo: isVideoFile, frames: extractVideoFrames, poster: videoPoster, audioWav: extractAudioWav };
+
+function showAttachBadge(text) {
+    const wrap = imagePreviewContainer && imagePreviewContainer.querySelector('.preview-wrapper');
+    if (!wrap) return;
+    let b = document.getElementById('attach-badge');
+    if (!text) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('span'); b.id = 'attach-badge'; b.className = 'attach-badge'; wrap.appendChild(b); }
+    b.textContent = text;
+}
+
 if (fileInput) {
     fileInput.addEventListener('change', () => {
-        const file = fileInput.files[0];
-        if (!file) return;
-        if (!/^image\//i.test(file.type || '')) { clearAttachment(); return attachmentNotice('Please choose an image file.'); }
-        if (file.size > ATTACH_MAX_BYTES) { clearAttachment(); return attachmentNotice('That image is too large (max 25 MB).'); }
+        const files = Array.from(fileInput.files || []);
+        if (!files.length) return;
+        const videos = files.filter(isVideoFile), images = files.filter((f) => /^image\//i.test(f.type || ''));
+        if (videos.length && files.length > 1) { clearAttachment(); return attachmentNotice('Choose one video, or up to ' + ATTACH_MAX_PHOTOS + ' pictures — not both.'); }
+        if (!videos.length && images.length !== files.length) { clearAttachment(); return attachmentNotice('Please choose pictures or a video.'); }
+        if (images.length > ATTACH_MAX_PHOTOS) { clearAttachment(); return attachmentNotice('You can attach up to ' + ATTACH_MAX_PHOTOS + ' pictures at once.'); }
+        if (videos.length && videos[0].size > ATTACH_MAX_VIDEO_BYTES) { clearAttachment(); return attachmentNotice('That video is too large (max 300 MB).'); }
+        if (images.some((f) => f.size > ATTACH_MAX_BYTES)) { clearAttachment(); return attachmentNotice('That image is too large (max 25 MB).'); }
         if (attachPreviewUrl) { try { URL.revokeObjectURL(attachPreviewUrl); } catch (e) {} attachPreviewUrl = null; }
-        // ✅ FIX: render the thumbnail from a data: URL (FileReader). blob: URLs are blocked by the page's
-        // img-src CSP, which left only the alt text ("Prevyu") in the preview card.
-        const rd = new FileReader();
-        rd.onload = () => { if (fileInput.files[0] === file && imagePreview) imagePreview.src = String(rd.result); };
-        rd.onerror = () => { attachPreviewUrl = URL.createObjectURL(file); if (imagePreview) imagePreview.src = attachPreviewUrl; };
-        rd.readAsDataURL(file);
+        const file = files[0];
+        if (videos.length) {
+            // a still from the video as the thumbnail (data: URL, same reason as below); a generic play icon if it cannot be read
+            videoPoster(file).then((u) => { if (fileInput.files[0] === file && imagePreview) imagePreview.src = u || 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96"><rect width="96" height="96" rx="12" fill="#2a2a44"/><path d="M38 30l28 18-28 18z" fill="#fff"/></svg>'); });
+            showAttachBadge('▶ video');
+        } else {
+            // ✅ FIX: render the thumbnail from a data: URL (FileReader). blob: URLs are blocked by the page's
+            // img-src CSP, which left only the alt text ("Prevyu") in the preview card.
+            const rd = new FileReader();
+            rd.onload = () => { if (fileInput.files[0] === file && imagePreview) imagePreview.src = String(rd.result); };
+            rd.onerror = () => { attachPreviewUrl = URL.createObjectURL(file); if (imagePreview) imagePreview.src = attachPreviewUrl; };
+            rd.readAsDataURL(file);
+            showAttachBadge(files.length > 1 ? '×' + files.length : '');
+        }
         if (imagePreviewContainer) imagePreviewContainer.style.display = 'block';
-        if (attachBtn) attachBtn.style.color = '#4CAF50';   // paperclip turns green while a picture is attached
+        if (attachBtn) attachBtn.style.color = '#4CAF50';   // paperclip turns green while something is attached
     });
 }
 
@@ -1132,31 +1308,7 @@ window.addEventListener("beforeunload", () => {
 
   console.log("✅ send rebound to postChatFlow only");
 
-const fileInput = document.getElementById("fileInput");
-const attachBtn = document.getElementById("attachBtn");
-const previewContainer = document.getElementById("image-preview-container");
-const previewImage = document.getElementById("image-preview");
-const removeBtn = document.getElementById("remove-image-btn");
-
-attachBtn.addEventListener("click", () => {
-  fileInput.click();
-});
-
-fileInput.addEventListener("change", (e) => {
-  const file = e.target.files[0];
-
-  if (file) {
-    const url = URL.createObjectURL(file);
-    previewImage.src = url;
-    previewContainer.style.display = "block";
-  }
-});
-
-removeBtn.addEventListener("click", () => {
-  previewImage.src = "";
-  previewContainer.style.display = "none";
-  fileInput.value = "";
-});
+// (a second copy of the attach / preview / remove handlers used to live here; it shadowed the real ones above and ran them twice — removed)
 // ── Google OAuth: catch ?token= from redirect ─────────────────────────────
 (function catchOAuthRedirect() {
   const params = new URLSearchParams(window.location.search);

@@ -25,10 +25,11 @@ import { loadProfileSummary, buildProfileSummaryBlock } from '../memory/profileS
 // exact same memory integration instead of a third copy of it).
 import { buildFullSystemContext } from './systemContext.js';
 import { withLanguage } from '../lib/locale.js';
-import { languageFactForMessages } from '../lib/langDetect.js';
+import { languageFactForMessages } from '../lib/linkLang.js';   // same function, but a link in the message no longer hides the person's own words
 import { withVoiceStyle } from './voiceStyle.js';   // voice-gateway
 import { markTiming } from '../lib/voice/timing.js';   // voice-speed
-import { workModelName, WORK_TIMEOUT_MS } from './workMode.js'; // ✅ Project → Work/Engineering mode
+import { workModelName, WORK_TIMEOUT_MS } from './workMode.js';
+import { mediaContextFor } from '../lib/chatImage.js';   // names / video info for the model // ✅ Project → Work/Engineering mode
 
 // ✅ FAZA 6 LAB1: Continue + BrainState (NEW)
 import { detectContinue } from '../nlu/detectContinue.js';
@@ -321,11 +322,14 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
   if (image && messages.length > 0) {
     const lastMsg = messages[messages.length - 1];
     if (lastMsg.role === 'user') {
+      const imgs = Array.isArray(image) ? image : [image];
+      const lead = mediaContextFor(image);
+      const isVideo = !!(image && image.meta && image.meta.kind === 'video');
       lastMsg.content = [
-        { type: 'text', text: String(lastMsg.content || '') },
-        { type: 'image_url', image_url: { url: image } },
+        { type: 'text', text: (lead ? lead + '\n\n' : '') + String(lastMsg.content || '') },
+        ...imgs.map((u) => ({ type: 'image_url', image_url: isVideo ? { url: u, detail: 'low' } : { url: u } })),   // video frames: low detail keeps 8 frames cheap
       ];
-      console.log('🖼️ [brain] image attached to the model call (' + Math.round(image.length / 1024) + ' KB data URL)');
+      console.log('🖼️ [brain] ' + imgs.length + (isVideo ? ' video frame(s)' : ' image(s)') + ' attached to the model call (' + Math.round(imgs.reduce((s, u) => s + u.length, 0) / 1024) + ' KB of data URLs)');
     }
   }
 
