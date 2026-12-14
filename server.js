@@ -1877,13 +1877,16 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     ];
 
     if (guestReady) await guestReady;   // week2: the user row must exist before anything below writes for this person
+    // Web lookup: does nothing unless the message asks for one (google / search / find / qidir / найди …). Never throws; never identifies a person from a face.
+    let webContext = null;
+    try { webContext = await runWebLookup({ userId, text: clean, image, history, openai }); } catch (webErr) { console.warn('[web] lookup skipped:', webErr?.message || webErr); }
     // ✅ NEW: Expert Mode branches to runExpertTurn() here — everything
     // above (history load) and below (persistence, ActivitySignal, memory
     // compaction) stays identical for both paths; only which function
     // actually talks to the model differs.
     const brainResult = expertMode
-      ? await runExpertTurn({ userId, messages, prisma, image: Array.isArray(image) ? image[0] : (image ?? null), onToken, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
-      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, workMode, lang, voice });
+      ? await runExpertTurn({ userId, messages, prisma, image: Array.isArray(image) ? image[0] : (image ?? null), onToken, webContext, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
+      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, voice });
 
     let said = brainResult?.content || brainResult?.said || null;
     // a made-up download link (sandbox:/…xlsx) must never reach the chat — nothing was created
@@ -2132,7 +2135,8 @@ app.post('/api/messages/delete', async (req, res) => {
   }
 });
 
-import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js'; // ✅ picture + text turns
+import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js';
+import { runWebLookup, tmpImageHandler } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
 import { prismaOptions, startWarmup } from './lib/db/warm.js';
 const chatImage = chatImageMiddleware();
 
@@ -2483,6 +2487,9 @@ app.post('/api/stt', upload.single('file'), async (req, res) => {
   }
 });
 
+// picture search: SerpAPI fetches the picture from here for a few minutes (random 128-bit address, deleted right after the search). Outside /api on purpose — no login.
+app.get('/media-tmp/:token', tmpImageHandler);
+
 // ───────── Search diagnostics & manual endpoint ─────────
 app.get('/api/search/diag', (_req, res) => {
   res.json({
@@ -2499,6 +2506,7 @@ app.get('/api/search/diag', (_req, res) => {
 });
 
 app.get('/api/search', async (req, res) => {
+  if (isProd && (!req.user?.id || req.user.id === 'anonymous')) return res.status(401).json({ error: 'login required' });   // was open to anyone → anyone could burn the search quota
   try {
     const q = (req.query.q || '').toString().trim();
     if (!q) return res.status(400).json({ error: 'q is required' });
