@@ -1884,7 +1884,9 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     // above (history load) and below (persistence, ActivitySignal, memory
     // compaction) stays identical for both paths; only which function
     // actually talks to the model differs.
-    const brainResult = expertMode
+    const directWeb = directAnswerFromWeb(webContext);   // a finished answer written from the search results → that is the reply
+    if (directWeb && typeof onToken === 'function') { try { onToken(directWeb); } catch { /* ignore */ } }
+    const brainResult = directWeb ? { content: directWeb } : expertMode
       ? await runExpertTurn({ userId, messages, prisma, image: Array.isArray(image) ? image[0] : (image ?? null), onToken, webContext, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
       : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, voice });
 
@@ -2136,7 +2138,7 @@ app.post('/api/messages/delete', async (req, res) => {
 });
 
 import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js';
-import { runWebLookup, tmpImageHandler, wantsWebLookup } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
+import { runWebLookup, tmpImageHandler, wantsWebLookup, directAnswerFromWeb } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
 import { prismaOptions, startWarmup } from './lib/db/warm.js';
 const chatImage = chatImageMiddleware();
 
