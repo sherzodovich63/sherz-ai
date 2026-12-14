@@ -1786,7 +1786,7 @@ async function runSkillCandidates(clean, lower, userId) {
     // ✅ test() now mirrors the function's own trigger logic (shouldAttemptSearchQA)
     // instead of unconditionally matching everything — returns null for plain
     // conversation, which brain.llm handles below.
-    { name: 'search.qa', test: () => shouldAttemptSearchQA(clean, lower), run: () => runSkillSearchQA({ clean, lower }) },
+    { name: 'search.qa', test: () => shouldAttemptSearchQA(clean, lower) && !wantsWebLookup(clean), run: () => runSkillSearchQA({ clean, lower }) },
   ].sort((a, b) => skillScore(b.name) - skillScore(a.name));
 
   for (const c of candidates) {
@@ -2136,7 +2136,7 @@ app.post('/api/messages/delete', async (req, res) => {
 });
 
 import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js';
-import { runWebLookup, tmpImageHandler } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
+import { runWebLookup, tmpImageHandler, wantsWebLookup } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
 import { prismaOptions, startWarmup } from './lib/db/warm.js';
 const chatImage = chatImageMiddleware();
 
