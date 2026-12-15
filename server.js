@@ -599,7 +599,17 @@ app.get('/api/facts/:userId', async (req, res) => {
 
 app.delete('/api/facts/:id', async (req, res) => {
   try {
-    await factDeleteSafe({ where: { id: req.params.id } });
+    // access-fix: only the owner can delete a fact (it used to delete by id for any signed-in person)
+    const factsMe = req.user?.id || (!isProd ? '' : null);
+    if (factsMe === null) return res.status(401).json({ ok: false, error: 'login required' });
+    if (factsMe) {
+      const gone = hasModel('fact')
+        ? (await prisma.fact.deleteMany({ where: { id: req.params.id, userId: factsMe } })).count
+        : (() => { const i = MEM.facts.findIndex(x => x.id === req.params.id && x.userId === factsMe); if (i >= 0) MEM.facts.splice(i, 1); return i >= 0 ? 1 : 0; })();
+      if (!gone) return res.status(404).json({ ok: false, error: 'not found' });
+      return res.json({ ok: true });
+    }
+    await factDeleteSafe({ where: { id: req.params.id } });   // dev only, no token
     res.json({ ok: true });
   } catch (e) {
     console.error(e);
@@ -612,7 +622,11 @@ app.get('/api/facts/search', async (req, res) => {
     const q = (req.query.q || '').toString().trim();
     const tagsParam = (req.query.tags || '').toString().trim();
     const limit = Math.min(parseInt(req.query.limit || '50', 10), 100);
-    const userId = (req.query.userId || '').toString().trim();
+    // access-fix: a person can only search THEIR OWN facts (the userId in the URL is ignored when signed in; it used to be optional = everyone's memory)
+    const factsMe = req.user?.id || (!isProd ? (req.query.userId || '').toString().trim() : null);
+    if (!factsMe) return res.status(401).json({ error: 'login required' });
+    if (req.user?.id && req.query.userId && String(req.query.userId) !== req.user.id) return res.status(403).json({ error: 'Forbidden' });
+    const userId = factsMe;
 
     if (!hasModel('fact')) {
       let list = MEM.facts.filter(x => !userId || x.userId === userId);
@@ -1961,10 +1975,11 @@ function noteUserReplyForProactive(userId, text) {
 }
 
 // Legacy & new: birlashtirilgan /handle-intent
-app.post('/handle-intent', async (req, res) => {
+app.post('/handle-intent', apiLimiter, isProd ? authRequired : optionalAuth, async (req, res) => {   // access-fix: was public + unlimited, every caller shared the user "anonymous"
   const { text = '' } = req.body || {};
-  const userId = req.user?.id && req.user.id !== 'anonymous' ? req.user.id : (isProd ? 'anonymous' : 'u1'); // ✅ dev fallback
-  const clean = text.trim();
+  const userId = req.user?.id && req.user.id !== 'anonymous' ? req.user.id : (isProd ? null : 'u1'); // ✅ dev fallback
+  if (!userId) return res.status(401).json({ ok: false, error: 'login required' });
+  const clean = String(text || '').trim();
   const lower = clean.toLowerCase();
 
   if (!clean) return res.json({ ok: true, said: runSkillGreeting().said });
@@ -2300,7 +2315,11 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
     const text = String(req.body?.message || req.body?.text || '').trim();
     const userId = req.user?.id && req.user.id !== 'anonymous'
       ? req.user.id
-      : (isProd ? 'anonymous' : (req.body?.userId || 'u1'));
+      : (isProd ? null : (req.body?.userId || 'u1'));
+    if (!userId) {   // access-fix: no shared "anonymous" user — a signed-out turn is refused
+      send('error', { error: 'login required' }); send('done', { text: 'Session expired. Please sign in again.' });
+      return res.end();
+    }
     const clean = text.trim();
     const lower = clean.toLowerCase();
     if (req.body?.image) console.log(`[chat-stream] image turn: user=${userId} textLen=${clean.length} image=${Math.round(String(req.body.image).length / 1024)}KB`);
