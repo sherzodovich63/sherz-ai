@@ -221,7 +221,7 @@ async function handleContinueFromLast({ prisma, userId }) {
   };
 }
 
-export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null, voice = false }) {
+export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null, voice = false, webContext = null }) {
   console.log('🧠 SHERZ Brain called (Friend Mode + Deep Context)', {
     userId,
     msgCount: messages.length,
@@ -354,6 +354,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
 
     // Put the language rule AFTER the history so earlier replies in another language can't outweigh it.
   {
+    if (webContext) finalMessages.push({ role: 'system', content: webContext });   // live web results / honest limits (lib/webLookup.js)
     const _langTail = languageFactForMessages(messages);
     if (_langTail) finalMessages.push({ role: 'system', content: _langTail });
   }
@@ -547,7 +548,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
       console.warn('⚠️ SHERZ Brain timeout — returning Uzbek fallback');
       return {
         type: 'assistant',
-        content: "Uzr, hozir serverda kechikish bor. Bir daqiqadan so'ng qayta yozing 🙏",
+        content: 'The server was slow. Please try again in a moment.',   // fallback-fix: the chat layer shows the localized message
         safety,
         meta: { timedOut: true },
       };
@@ -556,7 +557,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     console.error('❌ SHERZ Brain error:', err);
     return {
       type: 'error',
-      content: err?.message || 'Brain internal error',
+      content: 'Something went wrong. Please try again.',   // fallback-fix: never the raw error text (the chat layer shows the localized message)
       safety,
     };
   }

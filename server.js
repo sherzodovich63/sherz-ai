@@ -574,7 +574,7 @@ app.post('/api/facts', async (req, res) => {
     res.status(201).json({ inserted: results.length, facts: results });
   } catch (e) {
     console.error(e);
-    res.status(500).json({ error: 'internal_error', detail: String(e?.message || e) });
+    res.status(500).json({ error: 'internal_error', ...(isProd ? {} : { detail: String(e?.message || e) }) });   // fallback-fix: no internal error text in production
   }
 });
 
@@ -655,7 +655,7 @@ app.get('/api/facts/search', async (req, res) => {
     res.json({ count: facts.length, facts });
   } catch (e) {
     console.error(e);
-    res.status(500).json({ error: 'internal_error', detail: String(e?.message || e) });
+    res.status(500).json({ error: 'internal_error', ...(isProd ? {} : { detail: String(e?.message || e) }) });   // fallback-fix: no internal error text in production
   }
 });
 
@@ -1908,9 +1908,12 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     // a made-up download link (sandbox:/…xlsx) must never reach the chat — nothing was created
     if (said && !expertMode && hasFakeFileLink(said)) said = stripFakeFileLinks(said) + '\n\n(Fayl hali yaratilmadi. Yaratish uchun yozing: «Excel fayl yaratib ber: …» — tayyor bo‘lganda haqiqiy yuklab olish tugmasi chiqadi.)';
     else if (said && !expertMode && hasFileCreationClaim(said)) said += FILE_NOT_CREATED_NOTE;
+    if (brainResult?.meta?.timedOut || brainResult?.type === 'error') {   // fallback-fix: a timeout or an error is never saved as SHERZ's reply and never shows raw error text
+      return { said: sysMsg(brainResult?.meta?.timedOut ? 'slow' : 'error', clean, lang) };
+    }
     if (!said) {
       console.error('[brain.llm] runBrain returned empty content:', JSON.stringify(brainResult));
-      return { said: 'Hmm, bir oz qiyin bo\'ldi. Iltimos qayta urinib ko\'ring.' };
+      return { said: sysMsg('empty', clean, lang) };
     }
 
     try {
@@ -1959,9 +1962,9 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     learnSkillHit('brain.llm', false);
     await logSkillFact(userId, 'brain.llm', false);
     if (isQuotaOrRateLimitError(brainErr)) {
-      return { said: QUOTA_FALLBACK_MSG };
+      return { said: sysMsg('busy', clean, lang) };
     }
-    return { said: 'Kechirasiz, hozir javob bera olmayapman. Iltimos bir oz kutib qayta urinib ko\'ring.' };
+    return { said: sysMsg('error', clean, lang) };
   }
 }
 
@@ -2155,6 +2158,7 @@ app.post('/api/messages/delete', async (req, res) => {
 import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js';
 import { runWebLookup, tmpImageHandler, wantsWebLookup, directAnswerFromWeb } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
 import { prismaOptions, startWarmup } from './lib/db/warm.js';
+import { sysMsg } from './lib/sysMsg.js';   // fallback messages in the person's language, never raw error text
 const chatImage = chatImageMiddleware();
 
 // ── Agent Approval Gate (Phase 1): plans are proposed, the USER approves, only then anything runs ──
@@ -2317,7 +2321,7 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
       ? req.user.id
       : (isProd ? null : (req.body?.userId || 'u1'));
     if (!userId) {   // access-fix: no shared "anonymous" user — a signed-out turn is refused
-      send('error', { error: 'login required' }); send('done', { text: 'Session expired. Please sign in again.' });
+      send('error', { error: 'login required' }); send('done', { text: sysMsg('login', String(req.body?.message || req.body?.text || ''), langFromBody(req.body)) });
       return res.end();
     }
     const clean = text.trim();
@@ -2377,7 +2381,7 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
         docRequest,
       }),
       brainTimeoutMs,
-      { said: TIMEOUT_FALLBACK_MSG }
+      { said: sysMsg('slow', String(req.body?.message || req.body?.text || ''), langFromBody(req.body)) }
     );
 
     console.log(`[chat-stream] reply ready (${String(said || '').length} chars)${req.body?.image ? ' [image turn]' : ''}`);
@@ -2390,7 +2394,7 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
     // ✅ FIX (Issue 1): always resolve the stream with a 'done' event (not
     // just 'error') so the client's UI — which listens for 'done' to stop
     // its loading state — never hangs waiting on an event it doesn't handle.
-    const fallback = isQuotaOrRateLimitError(e) ? QUOTA_FALLBACK_MSG : (e.message || 'stream failed');
+    const fallback = sysMsg(isQuotaOrRateLimitError(e) ? 'busy' : 'error', String(req.body?.message || req.body?.text || ''), langFromBody(req.body));   // fallback-fix: never e.message
     if (!closed) {
       send('error', { error: fallback });
       send('done', { text: fallback });
