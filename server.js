@@ -1860,6 +1860,7 @@ async function docFollowUpFor(userId, clean, conversationId) {
 
 const __guestKnown = new Set();   // people whose user row is known to exist (no database check per turn)
 async function runBrainFlow(userId, clean, image, { onToken, expertMode = false, conversationId, conversation, docRequest = null, lang = null, voice = false } = {}) {
+    const __flowStart = Date.now();   // search-qa-fix3: lets the retry skip itself when the turn is already slow
   image = normalizeImage(image);   // null unless it is a genuine jpeg/png/webp/gif data URL within the size limit
   console.log(`[brain.llm] No specialist matched for userId=${userId}, routing to GPT brain`);
   try {
@@ -1913,7 +1914,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
       : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, voice });
 
     let said = brainResult?.content || brainResult?.said || null;
-    if (said && !directWeb && !webContext && !expertMode && !image && looksUnsure(said) && (isFactQuestion(clean) || wantsWebLookup(clean))) {   // search-qa: the answer admits it lacks the facts → look it up and answer from the results
+    if (said && !directWeb && !webContext && !expertMode && !image && Date.now() - __flowStart < 22000 && looksUnsure(said) && (isFactQuestion(clean) || wantsWebLookup(clean))) {   // search-qa: the answer admits it lacks the facts → look it up and answer from the results
       try {
         const retryAnswer = directAnswerFromWeb(await runWebLookup({ userId, text: clean, image: null, history, openai, force: true }));
         if (retryAnswer) { console.log('[web] replaced an unsure answer with a looked-up one'); said = retryAnswer; }
@@ -2406,7 +2407,7 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
     // turn (web_fetch, code_analysis, etc. across up to 5 hops) can
     // legitimately take longer than the 25s tuned for a single normal-chat
     // call. Normal chat keeps the original 25s unchanged.
-    const brainTimeoutMs = (expertMode || workModeFor(conversation)) ? 90000 : 25000;
+    const brainTimeoutMs = (expertMode || workModeFor(conversation)) ? 90000 : (Number(process.env.SHERZ_CHAT_TIMEOUT_MS) || 40000);   // search-qa-fix3: a lookup + retry needs more than 25 s on a slow model call
 
     const { said, plans, consents } = await withFallbackTimeout(
       runBrainFlow(userId, clean, req.body?.image, {
