@@ -27,7 +27,8 @@ export function sttRouter({ upload, getVocab = async () => '', env = process.env
       log.error && log.error('[stt] error:', e.message);
       if (e.code === 'unclear') return res.status(422).json({ ok: false, error: 'Gapingiz aniq eshitilmadi — yana bir bor ayting.', unclear: true });
       if (e.status === 501) return res.status(501).json({ ok: false, error: 'STT disabled (API key missing)' });
-      return res.status(e.status >= 400 && e.status < 500 ? e.status : 502).json({ ok: false, error: e.message || 'stt failed' });
+      const client = e.status >= 400 && e.status < 500;   // fallback-fix: provider error text never goes to the browser
+      return res.status(client ? e.status : 502).json({ ok: false, error: client ? (e.message || 'stt failed') : 'Speech recognition is unavailable right now. Please try again.' });
     }
   });
   return r;

@@ -2465,6 +2465,16 @@ app.post('/api/ask', async (req, res) => {
   }
 });
 
+const sttHits = new Map();   // cost-fix: speech-to-text is paid per minute of audio — at most STT_PER_HOUR (default 300) requests per person per hour
+app.use('/api/stt', (req, res, next) => {
+  if (req.method !== 'POST') return next();
+  const k = String(req.user?.id || req.ip), now = Date.now(), lim = Number(process.env.STT_PER_HOUR) || 300;
+  const hits = (sttHits.get(k) || []).filter((t) => now - t < 3600e3);
+  if (hits.length >= lim) { sttHits.set(k, hits); return res.status(429).json({ ok: false, error: 'Too many voice requests — please try again a little later.' }); }
+  hits.push(now); sttHits.set(k, hits);
+  if (sttHits.size > 5000) for (const [u, v] of sttHits) if (!v.some((t) => now - t < 3600e3)) sttHits.delete(u);
+  next();
+});
 app.use('/api/stt', sttRouter({ upload, getVocab: (uid) => (typeof sttVocab === 'function' ? sttVocab(uid) : '') }));   // before the old inline route below
 
 // STT ping

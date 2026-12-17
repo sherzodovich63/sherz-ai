@@ -29,6 +29,17 @@ const ttsLimiter = rateLimit({
 });
 
 // ── Zod schema ─────────────────────────────────────────────────────────────
+// Daily character budget per person (ElevenLabs bills per character). TTS_CHARS_PER_DAY, default 120000.
+const ttsDay = new Map();
+function takeTtsChars(userId, n) {
+  const day = new Date().toISOString().slice(0, 10), k = String(userId || 'anon') + '|' + day;
+  const used = ttsDay.get(k) || 0, cap = Number(process.env.TTS_CHARS_PER_DAY) || 120000;
+  if (used + n > cap) return false;
+  ttsDay.set(k, used + n);
+  if (ttsDay.size > 5000) for (const kk of ttsDay.keys()) if (!kk.endsWith('|' + day)) ttsDay.delete(kk);
+  return true;
+}
+
 const TTSSchema = z.object({
   text: z.string()
     .min(1,    'Text is required')
@@ -53,7 +64,9 @@ export function ttsRouter() {
   // ──────────────────────────────────────────────────────────────────────────
   router.get('/health', async (_req, res) => {
     try {
-      const result = await pingElevenLabs();
+      const nowT = Date.now();   // cost-fix: this public route used to call ElevenLabs on every hit — now at most once a minute
+      if (!globalThis.__ttsHealth || nowT - globalThis.__ttsHealth.t > 60000) globalThis.__ttsHealth = { t: nowT, result: await pingElevenLabs() };
+      const result = globalThis.__ttsHealth.result;
       res.status(result.ok ? 200 : 503).json(result);
     } catch (e) {
       res.status(503).json({ ok: false, reason: e.message });
@@ -90,6 +103,8 @@ export function ttsRouter() {
       return res.status(422).json({ ok: false, error: 'Text is empty after sanitization' });
     }
 
+    if (!takeTtsChars(req.user?.id || req.ip, clean.length)) return res.status(429).json({ ok: false, error: 'Daily voice limit reached — try again tomorrow.' });
+
     // 3. Log (without exposing full text)
     console.log(`[tts] user=${req.user?.id} chars=${clean.length} voice=${voiceOpts.voiceId || 'default'}`);
 
@@ -107,7 +122,7 @@ export function ttsRouter() {
 
       // Specific ElevenLabs error codes
       if (err.message.includes('401')) {
-        return res.status(502).json({ ok: false, error: 'ElevenLabs auth failed — check ELEVENLABS_API_KEY' });
+        return res.status(502).json({ ok: false, error: 'TTS provider authentication failed' });
       }
       if (err.message.includes('429')) {
         return res.status(429).json({ ok: false, error: 'ElevenLabs rate limit hit' });

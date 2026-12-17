@@ -1,4 +1,13 @@
 export function memoryRoute(app, prisma) {
+  // access-fix: these routes used to trust the user id in the URL, so any signed-in person could read, pin or delete another person's memory.
+  // Now the id must be the signed-in person's own (dev without a login still works), and facts are only touched when they belong to that person.
+  const isProd = process.env.NODE_ENV === 'production';
+  const mine = (req, res) => {
+    const me = req.user?.id || (!isProd ? String(req.params.userId || '') : null);
+    if (!me || String(req.params.userId) !== me) { res.status(403).json({ ok: false, error: 'FORBIDDEN' }); return null; }
+    return me;
+  };
+  const oneLine = (v, n) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
   // System-fact filter: ichki tizim xotiralarini ajratib olish
   const isSystemFact = (f) =>
     f.type === 'learning' ||
@@ -11,7 +20,7 @@ export function memoryRoute(app, prisma) {
   // GET /api/memory/:userId — pinned + recent facts + preferences
   app.get('/api/memory/:userId', async (req, res) => {
     try {
-      const userId = String(req.params.userId);
+      const userId = mine(req, res); if (!userId) return;
 
       const allFacts = await prisma.fact.findMany({
         where: { userId },
@@ -46,7 +55,8 @@ export function memoryRoute(app, prisma) {
   app.post('/api/memory/:userId/facts/:factId/pin', async (req, res) => {
     try {
       const { factId } = req.params;
-      const fact = await prisma.fact.findUnique({ where: { id: factId } });
+      const me = mine(req, res); if (!me) return;
+      const fact = await prisma.fact.findFirst({ where: { id: factId, userId: me } });
       if (!fact) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
 
       const updated = await prisma.fact.update({
@@ -64,7 +74,9 @@ export function memoryRoute(app, prisma) {
   // DELETE /api/memory/:userId/facts/:factId — xotirani o'chirish
   app.delete('/api/memory/:userId/facts/:factId', async (req, res) => {
     try {
-      await prisma.fact.delete({ where: { id: req.params.factId } });
+      const me = mine(req, res); if (!me) return;
+      const gone = await prisma.fact.deleteMany({ where: { id: req.params.factId, userId: me } });
+      if (!gone.count) return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
       res.json({ ok: true });
     } catch (err) {
       console.error('[memory] delete error:', err.message);
@@ -75,14 +87,14 @@ export function memoryRoute(app, prisma) {
   // PATCH /api/memory/:userId/preferences — sozlamalarni yangilash
   app.patch('/api/memory/:userId/preferences', async (req, res) => {
     try {
-      const userId = String(req.params.userId);
+      const userId = mine(req, res); if (!userId) return;
       const { lengthPref, tonePref, energyPref, preferredName } = req.body || {};
 
       const data = {};
-      if (lengthPref) data.lengthPref = String(lengthPref);
-      if (tonePref) data.tonePref = String(tonePref);
-      if (energyPref) data.energyPref = String(energyPref);
-      if (preferredName !== undefined) data.preferredName = String(preferredName).slice(0, 60);
+      if (lengthPref) data.lengthPref = oneLine(lengthPref, 20);
+      if (tonePref) data.tonePref = oneLine(tonePref, 20);
+      if (energyPref) data.energyPref = oneLine(energyPref, 20);
+      if (preferredName !== undefined) data.preferredName = oneLine(preferredName, 60);   // one line: the name is placed in the prompt
 
       const updated = await prisma.userProfile.upsert({
         where: { userId },
