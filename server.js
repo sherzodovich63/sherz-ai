@@ -1902,7 +1902,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     }
     // Web lookup: does nothing unless the message asks for one (google / search / find / qidir / найди …). Never throws; never identifies a person from a face.
     let webContext = null;
-    try { webContext = await runWebLookup({ userId, text: clean, image, history, openai }); } catch (webErr) { console.warn('[web] lookup skipped:', webErr?.message || webErr); }
+    try { webContext = await withFallbackTimeout(runWebLookup({ userId, text: clean, image, history, openai }), 15000, null); } catch (webErr) { console.warn('[web] lookup skipped:', webErr?.message || webErr); }
     // ✅ NEW: Expert Mode branches to runExpertTurn() here — everything
     // above (history load) and below (persistence, ActivitySignal, memory
     // compaction) stays identical for both paths; only which function
@@ -1916,7 +1916,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     let said = brainResult?.content || brainResult?.said || null;
     if (said && !directWeb && !webContext && !expertMode && !image && Date.now() - __flowStart < 22000 && looksUnsure(said) && (isFactQuestion(clean) || wantsWebLookup(clean))) {   // search-qa: the answer admits it lacks the facts → look it up and answer from the results
       try {
-        const retryAnswer = directAnswerFromWeb(await runWebLookup({ userId, text: clean, image: null, history, openai, force: true }));
+        const retryAnswer = directAnswerFromWeb(await withFallbackTimeout(runWebLookup({ userId, text: clean, image: null, history, openai, force: true }), 12000, null));
         if (retryAnswer) { console.log('[web] replaced an unsure answer with a looked-up one'); said = retryAnswer; }
       } catch (retryErr) { console.warn('[web] retry skipped:', retryErr?.message || retryErr); }
     }
