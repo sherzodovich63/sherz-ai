@@ -1800,7 +1800,7 @@ async function runSkillCandidates(clean, lower, userId) {
     // ✅ test() now mirrors the function's own trigger logic (shouldAttemptSearchQA)
     // instead of unconditionally matching everything — returns null for plain
     // conversation, which brain.llm handles below.
-    { name: 'search.qa', test: () => shouldAttemptSearchQA(clean, lower) && !wantsWebLookup(clean), run: () => runSkillSearchQA({ clean, lower }) },
+    { name: 'search.qa', test: () => false /* search-qa: retired — questions now go to the brain flow, which checks the web automatically (lib/webLookup.js) */, run: () => runSkillSearchQA({ clean, lower }) },
   ].sort((a, b) => skillScore(b.name) - skillScore(a.name));
 
   for (const c of candidates) {
@@ -1891,6 +1891,14 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     ];
 
     if (guestReady) await guestReady;   // week2: the user row must exist before anything below writes for this person
+    if (image && image.meta && image.meta.song && asksAboutVideoSound(clean)) {   // audio-id: the browser sent a clip and the music was recognised
+      console.log('[media] video music identified by audio recognition');
+      return { said: songReply(image.meta.song, lang || guessLang(clean)) };
+    }
+    if (image && image.meta && image.meta.kind === 'video' && !image.meta.transcript && !image.meta.song && asksAboutVideoSound(clean)) {   // audio-honest: the server never receives a video's sound
+      console.log('[media] video sound question — answered honestly (no audio available)');
+      return { said: noAudioReply(lang || guessLang(clean)) };
+    }
     // Web lookup: does nothing unless the message asks for one (google / search / find / qidir / найди …). Never throws; never identifies a person from a face.
     let webContext = null;
     try { webContext = await runWebLookup({ userId, text: clean, image, history, openai }); } catch (webErr) { console.warn('[web] lookup skipped:', webErr?.message || webErr); }
@@ -1905,6 +1913,12 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
       : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, voice });
 
     let said = brainResult?.content || brainResult?.said || null;
+    if (said && !directWeb && !webContext && !expertMode && !image && looksUnsure(said) && (isFactQuestion(clean) || wantsWebLookup(clean))) {   // search-qa: the answer admits it lacks the facts → look it up and answer from the results
+      try {
+        const retryAnswer = directAnswerFromWeb(await runWebLookup({ userId, text: clean, image: null, history, openai, force: true }));
+        if (retryAnswer) { console.log('[web] replaced an unsure answer with a looked-up one'); said = retryAnswer; }
+      } catch (retryErr) { console.warn('[web] retry skipped:', retryErr?.message || retryErr); }
+    }
     // a made-up download link (sandbox:/…xlsx) must never reach the chat — nothing was created
     if (said && !expertMode && hasFakeFileLink(said)) said = stripFakeFileLinks(said) + '\n\n(Fayl hali yaratilmadi. Yaratish uchun yozing: «Excel fayl yaratib ber: …» — tayyor bo‘lganda haqiqiy yuklab olish tugmasi chiqadi.)';
     else if (said && !expertMode && hasFileCreationClaim(said)) said += FILE_NOT_CREATED_NOTE;
@@ -2156,10 +2170,32 @@ app.post('/api/messages/delete', async (req, res) => {
 });
 
 import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js';
-import { runWebLookup, tmpImageHandler, wantsWebLookup, directAnswerFromWeb } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
+import { runWebLookup, tmpImageHandler, wantsWebLookup, directAnswerFromWeb, looksUnsure, isFactQuestion } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
 import { prismaOptions, startWarmup } from './lib/db/warm.js';
-import { sysMsg } from './lib/sysMsg.js';   // fallback messages in the person's language, never raw error text
+import { sysMsg, guessLang } from './lib/sysMsg.js';
+import { asksAboutVideoSound, noAudioReply, songReply, audioIdConfigured, identifySong } from './lib/audioId.js';   // audio-honest   // fallback messages in the person's language, never raw error text
 const chatImage = chatImageMiddleware();
+// audio-id: the browser cuts ~12 s of a video's sound (WAV) and asks who plays it. Needs AUDD_API_KEY; without it the reply is just { configured:false } and nothing is spent.
+const audioClipUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024, files: 1, fields: 4 } }).single('audio');
+const audioIdDay = new Map();
+app.post('/api/audio-id', (req, res) => {   // already behind the global /api auth gate
+  audioClipUpload(req, res, async (err) => {
+    try {
+      if (err) return res.status(400).json({ ok: false, error: 'Could not read the audio clip.' });
+      if (!audioIdConfigured()) return res.json({ ok: true, configured: false, song: null });
+      const f = req.file;
+      if (!f || !f.buffer || f.buffer.length < 20000 || f.buffer.slice(0, 4).toString('latin1') !== 'RIFF') return res.status(400).json({ ok: false, error: 'Send a WAV clip.' });
+      const day = new Date().toISOString().slice(0, 10), k = String((req.user && req.user.id) || req.ip) + '|' + day;
+      const used = audioIdDay.get(k) || 0;
+      if (used >= (Number(process.env.AUDIO_ID_PER_DAY) || 10)) return res.status(429).json({ ok: false, error: 'Song recognition limit reached for today.' });
+      audioIdDay.set(k, used + 1);
+      if (audioIdDay.size > 5000) for (const kk of audioIdDay.keys()) if (!kk.endsWith('|' + day)) audioIdDay.delete(kk);
+      const song = await identifySong(f.buffer, 'audio/wav');
+      console.log(`[audio-id] user ${(req.user && req.user.id) || '-'}: ${song ? 'recognised' : 'no match'}`);
+      return res.json({ ok: true, configured: true, song });
+    } catch (e) { console.warn('[audio-id] failed:', e?.message || e); return res.json({ ok: true, configured: true, song: null }); }
+  });
+});
 
 // ── Agent Approval Gate (Phase 1): plans are proposed, the USER approves, only then anything runs ──
 const helperHub = makeHub({ prisma });

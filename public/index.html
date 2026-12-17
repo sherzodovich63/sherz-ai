@@ -2643,14 +2643,52 @@ html.platform-ios body {
       }
       return '';
     }
+    // audio-id: ~12 s from the middle of the video's sound → /api/audio-id → { title, artist, … } or null. Never throws, never blocks the chat for long.
+    async function wavMiddle(blob, secs){
+      const buf = await blob.arrayBuffer(), dv = new DataView(buf);
+      if (buf.byteLength < 44 || dv.getUint32(0, false) !== 0x52494646 || dv.getUint32(8, false) !== 0x57415645) return null;   // "RIFF" … "WAVE"
+      let p = 12, fmt = null, off = -1, len = 0;
+      while (p + 8 <= buf.byteLength){
+        const id = dv.getUint32(p, false), n = dv.getUint32(p + 4, true);
+        if (id === 0x666d7420) fmt = { tag: dv.getUint16(p + 8, true), ch: dv.getUint16(p + 10, true), rate: dv.getUint32(p + 12, true), bits: dv.getUint16(p + 22, true) };   // "fmt "
+        else if (id === 0x64617461){ off = p + 8; len = Math.min(n, buf.byteLength - off); break; }                                                                    // "data"
+        p += 8 + n + (n & 1);
+      }
+      if (!fmt || off < 0 || fmt.tag !== 1 || fmt.bits !== 16 || !fmt.ch) return null;
+      const frame = fmt.ch * 2, want = Math.floor(fmt.rate * secs) * frame;
+      if (len < fmt.rate * frame * 3) return null;                               // under 3 s of sound: nothing to recognise
+      const take = Math.min(len, want), start = off + Math.floor((len - take) / 2 / frame) * frame;
+      const out = new ArrayBuffer(44 + take), o = new DataView(out);
+      const w4 = (at, s) => { for (let i = 0; i < 4; i++) o.setUint8(at + i, s.charCodeAt(i)); };
+      w4(0, 'RIFF'); o.setUint32(4, 36 + take, true); w4(8, 'WAVE'); w4(12, 'fmt '); o.setUint32(16, 16, true); o.setUint16(20, 1, true); o.setUint16(22, fmt.ch, true);
+      o.setUint32(24, fmt.rate, true); o.setUint32(28, fmt.rate * frame, true); o.setUint16(32, frame, true); o.setUint16(34, 16, true); w4(36, 'data'); o.setUint32(40, take, true);
+      new Uint8Array(out, 44).set(new Uint8Array(buf, start, take));
+      return new Blob([out], { type: 'audio/wav' });
+    }
+    async function identifySongClip(file){
+      try{
+        const M = window.__sherzMedia;
+        if (!M || !M.audioWav || file.size > 150*1024*1024) return null;
+        const wav = await M.audioWav(file); if (!wav) return null;
+        const clip = await wavMiddle(wav, 12); if (!clip || clip.size > 4*1024*1024) return null;
+        const fd = new FormData(); fd.append('audio', clip, 'clip.wav');
+        const ctl = new AbortController(); const t = setTimeout(()=>ctl.abort(), 20000);
+        try{
+          const r = await fetchWithAuth(apiUrl('/api/audio-id'), { method:'POST', body: fd, signal: ctl.signal });
+          if (!r.ok) return null;
+          const j = await r.json().catch(()=>null);
+          return j && j.ok && j.song && j.song.title ? j.song : null;
+        } finally { clearTimeout(t); }
+      }catch(e){ return null; }
+    }
     async function prepareMedia(opts){
       try{
         const list = (opts.files && opts.files.length ? opts.files : [opts.file]).filter(Boolean);
         const M = window.__sherzMedia;
         if (list.length === 1 && M && M.isVideo(list[0])){
           const f = list[0];
-          const [fr, said] = await Promise.all([ M.frames(f, 8, 768), transcribeVideo(f) ]);
-          opts.info = { kind:'video', name: f.name, seconds: Math.round(fr.seconds), transcript: said };
+          const [fr, said, song] = await Promise.all([ M.frames(f, 8, 768), transcribeVideo(f), opts.wantsSong ? identifySongClip(f) : null ]);
+          opts.info = { kind:'video', name: f.name, seconds: Math.round(fr.seconds), transcript: said, song: song || undefined };
           return fr.frames;
         }
         const out = [];
@@ -3801,6 +3839,7 @@ html.platform-ios body {
         const armWatchdog = () => { clearTimeout(wd); wd = setTimeout(()=>{ timedOut = true; try{ turnAbort.abort(); }catch(_){} }, 45000); };
         armWatchdog();
         if (opts.file && !opts.prepared){
+          opts.wantsSong = /music|musiqa|muzika|qo['\u2019\u02bb]?shiq|kuy|ohang|song|track|tune|soundtrack|песн|музык|трек|мелоди/i.test(q);   // audio-id: cut a sound clip only for music questions
           opts.prepared = await prepareMedia(opts);
           armWatchdog();                                        // video preparation can take a few seconds
           if (!opts.prepared){ hideTyping(); setStatus('idle'); if (opts.onRejected) opts.onRejected(); return addError(opts.prepErr || 'I could not read that file.'); }
