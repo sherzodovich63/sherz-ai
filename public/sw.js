@@ -12,7 +12,7 @@ self.addEventListener('push', (event) => {
     if (!(d.data && d.data.force) && wins.some((c) => c.visibilityState === 'visible' && c.focused)) return;   // (the test button forces it)
     await self.registration.showNotification(title, {
       body: d.body || '', tag: d.tag || 'sherz', renotify: false, data: { url: d.url || '/' },
-      icon: '/icon-192.png', badge: '/favicon-32.png',
+      icon: '/icon-192.png', badge: '/favicon-32.png?v=20261219',
     });
   })());
 });
