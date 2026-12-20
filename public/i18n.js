@@ -323,7 +323,7 @@
     ['Keep running in the tray when closed', 'Yopilganda tray da ishlashda qolsin', 'Работать в трее после закрытия'],
     ['Start with the computer', 'Kompyuter bilan birga ishga tushsin', 'Запускать вместе с компьютером'],
     ['Hotkey: {0}', 'Tezkor tugma: {0}', 'Горячая клавиша: {0}'],
-    ['SHERZ is AI and can make mistakes.', 'SHERZ — bu AI. U xato qilishi mumkin.', 'SHERZ — это ИИ. Он может ошибаться.'],
+    ['SHERZ can make mistakes.', 'SHERZ xato qilishi mumkin.', 'SHERZ может ошибаться.'],
     ['Tap to talk', 'Gapirish uchun bosing', 'Нажмите, чтобы говорить'],
     ['Chat bar', 'Yozish paneli', 'Панель ввода'],
     ['Toggle chat bar', 'Yozish panelini almashtirish', 'Показать/скрыть панель ввода'],
