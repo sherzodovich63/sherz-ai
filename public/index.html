@@ -6587,6 +6587,20 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
   ctx.scale(DPR, DPR);
   const CX = S / 2, CY = S / 2, R = S / 2 - 3;
   const inHeader = !!shell.closest('.brand');
+  // HiDPI: the pixel buffer follows the orb's real on-screen size x pixel ratio (the drawing math below stays in its 200-unit space)
+  let pxK = DPR;
+  function fitCanvas() {
+    const css = shell.clientWidth || S, d = Math.min(window.devicePixelRatio || 1, 3);
+    const px = Math.max(16, Math.round(css * d));
+    if (canvas.width !== px || canvas.height !== px) { canvas.width = px; canvas.height = px; }
+    pxK = px / S;
+    if (Math.abs(canvas.getBoundingClientRect().width - css) > 2) { canvas.style.width = '100%'; canvas.style.height = '100%'; }
+    ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  }
+  fitCanvas();
+  try { new ResizeObserver(fitCanvas).observe(shell); } catch (e) {}
+  window.addEventListener('resize', fitCanvas);
+  try { window.matchMedia('(resolution: ' + (window.devicePixelRatio || 1) + 'dppx)').addEventListener('change', fitCanvas); } catch (e) {}
 
   // Sherz logotipini yuklash
   // Theme-aware brand mark: white mark for Dark, ink-coloured mark for Light (swaps live when the theme changes)
@@ -6634,6 +6648,7 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
   const rgba    = (c, a)    => `rgba(${c[0]|0},${c[1]|0},${c[2]|0},${a})`;
 
   function draw() {
+    ctx.setTransform(pxK, 0, 0, pxK, 0, 0);
     ctx.clearRect(0, 0, S, S);
     const cfg = STATES[state] || STATES.idle;
 
@@ -6713,10 +6728,13 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
     if (logoImg.complete && logoImg.naturalWidth !== 0) {
       ctx.save();
       // header mark: sized so the whole rhombus (all 4 corners) stays inside the canvas; the big hero orb keeps its original, larger size
-      const logoSize = inHeader ? (R * 1.6) * scale + (audioLevel * R * 0.2) : (R * 2.42) * scale + (audioLevel * R * 0.56); // R-relative, was hardcoded for the old 92px canvas
-      ctx.globalAlpha = Math.min(1, ((inHeader && isLightTheme()) ? 0.95 : 0.55) + 0.25 * pulse + (audioLevel * 0.2));   // the ink mark needs more opacity on a light background
+      const logoSize = inHeader ? (R * 1.72) * scale + (audioLevel * R * 0.2) : (R * 2.42) * scale + (audioLevel * R * 0.56); // R-relative, was hardcoded for the old 92px canvas
+      ctx.globalAlpha = Math.min(1, ((inHeader && isLightTheme()) ? 0.95 : (inHeader ? 0.84 : 0.55)) + (inHeader ? 0.16 : 0.25) * pulse + (audioLevel * 0.2));   // the ink mark needs more opacity on a light background
       ctx.globalCompositeOperation = 'source-over';
-      ctx.drawImage(logoImg, CX - logoSize / 2, CY - logoSize / 2, logoSize, logoSize);
+      const lh = inHeader ? Math.min(logoSize, S - 8) : logoSize;
+      const lw = inHeader ? lh * ((logoImg.naturalWidth / logoImg.naturalHeight) || 1) : logoSize;   // header: real aspect ratio, no stretching
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(logoImg, CX - lw / 2, CY - lh / 2, lw, lh);
       ctx.restore();
     } else {
     // ✅ Fallback: guaranteed "S" mark, styled to match orb glow/branding
