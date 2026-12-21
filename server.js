@@ -122,9 +122,10 @@ function makeHelmet() {
       "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
       ...(isProd ? {} : { "upgrade-insecure-requests": null }),
       // Agar UI CDN script ishlatsa, devda inline ga ruxsat
-      ...(isProd
-        ? { "script-src": ["'self'"] }
-        : { "script-src": ["'self'", "'unsafe-inline'", "https:"], "script-src-attr": ["'unsafe-inline'"] }),
+      // The UI is inline script (index.html), so production needs the same allowance dev has.
+      // A stricter nonce / external-file policy is a larger refactor.
+      "script-src": ["'self'", "'unsafe-inline'", "https:"],
+      "script-src-attr": ["'unsafe-inline'"],
     },
   };
   return helmet({ contentSecurityPolicy: csp, crossOriginEmbedderPolicy: false });
