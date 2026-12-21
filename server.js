@@ -2915,6 +2915,13 @@ process.on('SIGINT', async () => {
     process.exit(0);
   }
 });
+// crash guard: a rejected promise nobody awaited (a timer, a background job, a fire-and-forget save) is logged here
+// instead of Node 22 treating it as fatal and dropping every active chat and voice socket.
+// uncaughtException keeps Node's default (log + exit), so Render restarts into a clean state.
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection]', reason instanceof Error ? (reason.stack || reason.message) : reason);
+});
+
 process.on('SIGTERM', async () => {
   try {
     if (stopCron) stopCron();
