@@ -2419,6 +2419,14 @@ html.platform-ios body {
     function fmtTime(d=new Date()){
       return d.toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
     }
+    // history stamps: today = time only; any other day = "Dec 19, 08:09 AM" (without the date a daily morning message looks out of order)
+    function fmtStamp(ts){
+      const d = new Date(ts || Date.now()), n = new Date();
+      if (d.toDateString() === n.toDateString()) return fmtTime(d);
+      const o = { month: 'short', day: 'numeric' };
+      if (d.getFullYear() !== n.getFullYear()) o.year = 'numeric';
+      return d.toLocaleDateString([], o) + ', ' + fmtTime(d);
+    }
     function sleep(ms){ return new Promise(r=>setTimeout(r, ms)); }
 
     // =========================
@@ -4829,7 +4837,7 @@ function hideProactiveReturnToast(){
       let body = String(text || ''), chip = '';
       if (IMG_MARK_RE.test(body)){ body = body.replace(IMG_MARK_RE,''); chip = '<div class="msg-img-chip">' + (/^\u{1F39E}/u.test(text) ? '\u{1F39E}\uFE0F Video' : '\u{1F4F7} Rasm') + '</div>'; }
       wrap._raw = body;
-      wrap.innerHTML = `${chip}${body ? renderLiteMd(body) : ''}<span class="time">${fmtTime(new Date(ts || Date.now()))}</span>`;
+      wrap.innerHTML = `${chip}${body ? renderLiteMd(body) : ''}<span class="time" title="${new Date(ts || Date.now()).toLocaleString()}">${fmtStamp(ts)}</span>`;
       return wrap;
     }
 
