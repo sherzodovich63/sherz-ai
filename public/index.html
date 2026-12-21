@@ -3406,7 +3406,7 @@ html.platform-ios body {
       wrap.className = 'bubble ai stable'; // ✅ stable
       wrap.style.borderColor = 'rgba(239,68,68,.35)';
       wrap.style.background = 'rgba(239,68,68,0.05)';
-      wrap.innerHTML = `<b>❗ ${esc(text||'Xato')}</b><span class="time">${fmtTime()}</span>`;
+      wrap.innerHTML = `<b>❗ ${esc(text||__t('Error'))}</b><span class="time">${fmtTime()}</span>`;
       feed.appendChild(wrap);
       feed.scrollTop = feed.scrollHeight;
     }
@@ -3619,14 +3619,14 @@ html.platform-ios body {
         };
 
         audio.onended = finish;
-        audio.onerror = () => { addError('TTS ijro xatosi'); finish(); };
+        audio.onerror = () => { addError(__t('Could not play the voice reply.')); finish(); };
 
         await audio.play();
 
       }catch(e){
         if (myGen === ttsGen){
           if (objectUrl) URL.revokeObjectURL(objectUrl);
-          addError(`TTS xatosi: ${e.message}`);
+          addError(__t('Voice playback failed: {0}', [e.message]));
           ttsAudio = null;
           window.__orbAnalyser = null;
           // don't let a TTS failure stall hands-free mode for voice turns —
@@ -3997,10 +3997,10 @@ html.platform-ios body {
       }catch(e){
         hideTyping(); setStatus('idle');
         if (e && e.name === 'AbortError'){
-          if (timedOut){ if (streamWrap) streamWrap.remove(); addError('Server javob bermadi (45 soniya). Terminaldagi xatoni tekshiring va qayta urinib ko‘ring.'); }
+          if (timedOut){ if (streamWrap) streamWrap.remove(); addError(__t('SHERZ took too long to answer. Please try again.')); }
           return;                                      // otherwise the user switched chats / started a new one — not an error
         }
-        addError(`Tarmoq xatosi: ${e.message}`);
+        addError(__t('Network error: {0}', [e.message]));
       } finally {
         clearTimeout(wd);
         markActivity();
@@ -4100,7 +4100,7 @@ html.platform-ios body {
           const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.id = 'factsMore'; b.textContent = factsAll ? 'Show less' : 'Show all (' + mine.length + ')';
           b.addEventListener('click', () => { factsAll = !factsAll; refreshFacts(); }); $('factsBox').appendChild(b);
         }
-      }catch{ $('factsBox').innerHTML = '<i style="color:var(--muted)">Yuklashda xato</i>'; }
+      }catch{ $('factsBox').innerHTML = '<i style="color:var(--muted)">' + (typeof __t === 'function' ? __t('Could not load.') : 'Could not load.') + '</i>'; }
     }
     async function refreshReminders(){
       try{
@@ -4108,7 +4108,7 @@ html.platform-ios body {
         const data = await r.json();
         $('remBox').innerHTML = (data.reminders||[])
           .map(x=>`<div class="item">• <b>${esc(x.title)}</b> — ${esc(new Date(x.dueAt).toLocaleString())}</div>`).join('') || '<i style="color:var(--muted)">Eslatma yo‘q</i>';
-      }catch{ $('remBox').innerHTML = '<i style="color:var(--muted)">Yuklashda xato</i>'; }
+      }catch{ $('remBox').innerHTML = '<i style="color:var(--muted)">' + (typeof __t === 'function' ? __t('Could not load.') : 'Could not load.') + '</i>'; }
     }
 
     // Mic: map mic2 → same click
@@ -4338,7 +4338,7 @@ html.platform-ios body {
 
   function endListening(){
     if (!listening || !mediaRecorder) return;
-    try{ mediaRecorder.stop(); }catch(e){ addError(`Stop xatosi: ${e.message}`); }
+    try{ mediaRecorder.stop(); }catch(e){ addError(__t('Could not stop recording: {0}', [e.message])); }
     listening = false;
     showStop(false);
     heroMicEl?.classList.remove('listening');
@@ -4494,7 +4494,7 @@ html.platform-ios body {
   window.__micIsListening = () => listening;
  }catch(e){
    console.error('[mic] setupMic failed to initialize:', e);
-   if (typeof addError === 'function') addError('Mikrofon tizimini ishga tushirishda xatolik: ' + e.message);
+   if (typeof addError === 'function') addError(__t('Could not start the microphone: {0}', [e.message]));
  }
   })();
 

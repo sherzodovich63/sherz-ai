@@ -16,6 +16,15 @@
 
   /* ───────────── dictionary: [English, O‘zbek, Русский] ───────────── */
   const D = [
+    // runtime messages (these used to be hard-coded Uzbek in index.html)
+    ['Error', 'Xato', 'Ошибка'],
+    ['Could not play the voice reply.', 'Ovozli javobni ijro etib bo`lmadi.', 'Не удалось воспроизвести голосовой ответ.'],
+    ['Voice playback failed: {0}', 'Ovozni ijro etishda xatolik: {0}', 'Ошибка воспроизведения голоса: {0}'],
+    ['SHERZ took too long to answer. Please try again.', 'SHERZ javob berishga ulgurmadi. Qayta urinib ko`ring.', 'SHERZ не успел ответить. Попробуйте ещё раз.'],
+    ['Network error: {0}', 'Tarmoq xatosi: {0}', 'Ошибка сети: {0}'],
+    ['Could not load.', 'Yuklab bo`lmadi.', 'Не удалось загрузить.'],
+    ['Could not stop recording: {0}', 'Yozishni to`xtatib bo`lmadi: {0}', 'Не удалось остановить запись: {0}'],
+    ['Could not start the microphone: {0}', 'Mikrofonni ishga tushirib bo`lmadi: {0}', 'Не удалось включить микрофон: {0}'],
     // — voice mode —
     ['Voice mode', 'Ovozli suhbat', 'Голосовой режим'],
     ['Open voice mode', 'Ovozli suhbatni ochish', 'Открыть голосовой режим'],
