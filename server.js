@@ -86,6 +86,12 @@ dayjs.extend(tz);
 
 const { RRule } = RRuleModule;
 const DEFAULT_TZ = 'Asia/Tashkent';
+// Render always sets RENDER=true. If NODE_ENV was ever left unset or wrong there, the public site would silently run in dev mode
+// (open dev-token, ?userId= fallbacks). Force production on Render, and tell the modules that read NODE_ENV themselves.
+if (process.env.RENDER === 'true' && process.env.NODE_ENV !== 'production') {
+  console.warn('[env] RENDER=true but NODE_ENV="' + (process.env.NODE_ENV || '') + '" - forcing production');
+  process.env.NODE_ENV = 'production';
+}
 const isProd = process.env.NODE_ENV === 'production';
 
 const app = express();
