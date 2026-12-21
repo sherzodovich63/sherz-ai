@@ -353,7 +353,16 @@ async function ttsWithFallback(text, opts = {}, { stream = false } = {}) {
     if (!open) {
       if (probe) _elProbing = true;
       try {
-        const elResponse = await callElevenLabs(text, opts);
+        let elResponse;
+        try { elResponse = await callElevenLabs(text, opts); }
+        catch (voiceErr) {
+          // a person's cloned voice can be gone / rejected (400, 404, 422): retry once with the default voice — and do NOT pause ElevenLabs for everybody because of one person's voice
+          if (opts.voiceId && /ElevenLabs (400|404|422)\b/.test(String(voiceErr?.message || ''))) {
+            console.warn('[tts] custom voice rejected by ElevenLabs — using the default voice');
+            const { voiceId: _custom, ...plain } = opts;
+            elResponse = await callElevenLabs(text, plain);
+          } else throw voiceErr;
+        }
         elReset();
         return { provider: 'elevenlabs', elResponse };
       } catch (elErr) {
@@ -416,7 +425,7 @@ export async function streamTTS(text, res, opts = {}) {
     res.setHeader('Transfer-Encoding', 'chunked');
     res.setHeader('Cache-Control',     'no-cache');
     res.setHeader('X-TTS-Provider',    'elevenlabs');
-    res.setHeader('X-TTS-Voice',       opts.voiceId || c.voiceId);
+    res.setHeader('X-TTS-Voice',       opts.voiceId ? 'custom' : c.voiceId);
     res.setHeader('X-TTS-Model',       opts.model   || c.model);
 
     result.elResponse.body.pipe(res);

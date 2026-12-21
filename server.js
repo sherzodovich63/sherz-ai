@@ -60,7 +60,7 @@ import { parseReminderRequest, reminderConfirmation, reminderFailure } from './l
 import { authRouter }  from './routes/auth.js';
 import { accountRouter } from './routes/account.js';
 import { initSecurity, isSessionRevoked } from './lib/security.js';
-import { ttsRouter } from './routes/tts.js';
+import { ttsRouter, setVoiceResolver } from './routes/tts.js';
 import { attachVoiceGateway } from './lib/voice/gateway.js';   // voice-gateway
 import { voiceCloneRouter } from './routes/voiceClone.js';   // voice-clone
 import { createVoiceCloneService, prismaVoiceCloneStore } from './lib/voiceClone/service.js';   // voice-clone
@@ -2873,6 +2873,7 @@ const voiceClone = createVoiceCloneService({
   eleven: process.env.ELEVENLABS_API_KEY ? createElevenVoices({ apiKey: process.env.ELEVENLABS_API_KEY }) : null,
   secret: process.env.VOICE_CLONE_IP_SECRET || process.env.JWT_SECRET,
 });
+setVoiceResolver((uid) => voiceClone.voiceFor(uid));   // spoken replies use the person's active cloned voice
 app.use('/api/voice-clone', voiceCloneRouter({ service: voiceClone, upload, verifyToken: voiceVerifyToken }));
 
 // ───────── 404 & error handler ─────────

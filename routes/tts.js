@@ -14,6 +14,10 @@ import { z }              from 'zod';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import { streamTTS, pingElevenLabs, sanitizeForSpeech } from '../services/tts.js';
 
+// The person's own cloned voice (set from server.js once the voice-clone service exists). Resolves to a provider voice id, or null = SHERZ's normal voice.
+let voiceResolver = null;
+export function setVoiceResolver(fn) { voiceResolver = typeof fn === 'function' ? fn : null; }
+
 // ── TTS-specific rate limiter ──────────────────────────────────────────────
 // TTS calls are expensive (ElevenLabs charges per character).
 // Limit each user to 40 requests per minute — far more than real usage.
@@ -96,6 +100,11 @@ export function ttsRouter() {
     }
 
     const { text, ...voiceOpts } = parsed.data;
+    delete voiceOpts.voiceId;                                   // never trust a voice id from the browser: the voice comes from the account
+    if (voiceResolver && req.user?.id) {
+      try { const cv = await voiceResolver(req.user.id); if (cv) voiceOpts.voiceId = cv; }   // active + ready clone only; any error → normal voice
+      catch (e) { console.warn('[tts] custom voice lookup failed — using the default voice:', e.message); }
+    }
 
     // 2. Reject empty text after sanitization
     const clean = sanitizeForSpeech(text);
@@ -106,7 +115,7 @@ export function ttsRouter() {
     if (!takeTtsChars(req.user?.id || req.ip, clean.length)) return res.status(429).json({ ok: false, error: 'Daily voice limit reached — try again tomorrow.' });
 
     // 3. Log (without exposing full text)
-    console.log(`[tts] user=${req.user?.id} chars=${clean.length} voice=${voiceOpts.voiceId || 'default'}`);
+    console.log(`[tts] user=${req.user?.id} chars=${clean.length} voice=${voiceOpts.voiceId ? 'custom' : 'default'}`);
 
     // 4. Stream to client
     try {
