@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import './lib/openaiCompat.js';   // GPT-6 compatibility: parameter translation + self-healing retries (SHERZ_OPENAI_COMPAT=0 turns it off)
 import multer from 'multer';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
