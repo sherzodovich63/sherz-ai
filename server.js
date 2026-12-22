@@ -2618,7 +2618,17 @@ streamTicketRoute(app, { isProd });
 memoryRoute(app, prisma);
 
 // ───────── Static ─────────
-app.use(express.static(path.join(__dirname, 'public')));
+// perf: let browsers and the Cloudflare edge cache the site. HTML stays short-lived; sw.js and manifests are never cached.
+// Rollback without a redeploy: SHERZ_STATIC_CACHE=0 in the environment restores the old revalidate-every-time behaviour.
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, filePath) {
+    if (process.env.SHERZ_STATIC_CACHE === '0') return;
+    const f = String(filePath).replace(/\\/g, '/').toLowerCase();
+    if (/\/(sw\.js|manifest\.json|manifest\.webmanifest)$/.test(f)) { res.setHeader('Cache-Control', 'no-cache'); return; }
+    if (/\.html?$/.test(f)) { res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=3600'); return; }
+    if (/\.(js|css|png|jpe?g|gif|svg|webp|ico|woff2?|ttf)$/.test(f)) res.setHeader('Cache-Control', 'public, max-age=300, stale-while-revalidate=86400');
+  },
+}));
 
 // 🔧 DEBUG: skill'ni to'g'ridan-to'g'ri test qilish uchun endpoint
 app.post('/debug/run-skill', adminRequired, async (req, res) => {
