@@ -340,6 +340,7 @@
       if (S.status === 'speaking') setStatus(S.muted ? 'muted' : 'listening');
     };
     S.player.onSegmentStart = (seq, startAt) => {
+      if (!S.ctx) return;   // the session already ended
       const delay = Math.max(0, (startAt - S.ctx.currentTime) * 1000);
       if (seq === 0 && !S.perceivedSent && S.speechEndAt) {                // how long the person waited: end of their speech → first sound
         S.perceivedSent = true;
@@ -349,7 +350,7 @@
       }
       const turn = S.turn;
       setTimeout(() => {
-        if (turn !== S.turn) return;
+        if (!turn || turn !== S.turn) return;
         const text = turn.segs[seq];
         if (!text) return;
         setCaption(text, 'sherz'); setStatus(S.muted ? 'muted' : 'speaking');
