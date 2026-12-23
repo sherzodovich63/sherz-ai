@@ -2415,7 +2415,10 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
     // turn (web_fetch, code_analysis, etc. across up to 5 hops) can
     // legitimately take longer than the 25s tuned for a single normal-chat
     // call. Normal chat keeps the original 25s unchanged.
-    const brainTimeoutMs = (expertMode || workModeFor(conversation)) ? 90000 : (Number(process.env.SHERZ_CHAT_TIMEOUT_MS) || 40000);   // search-qa-fix3: a lookup + retry needs more than 25 s on a slow model call
+    let __deepTurn = false;
+    try { const { pickDepth } = await import('./brain/depthRouter.js'); __deepTurn = pickDepth({ userId, userText: clean, workMode: !!workModeFor(conversation), expertMode, peek: true }).level === 'deep'; } catch (__e) { /* depth router is optional */ }
+    if (__deepTurn && !closed && process.env.SHERZ_DEPTH_STATUS !== '0') send('status', { state: 'thinking', level: 'deep' });   // client may show a 'thinking' state
+    const brainTimeoutMs = (expertMode || workModeFor(conversation) || __deepTurn) ? 90000 : (Number(process.env.SHERZ_CHAT_TIMEOUT_MS) || 40000);   // search-qa-fix3: a lookup + retry needs more than 25 s on a slow model call
 
     const { said, plans, consents } = await withFallbackTimeout(
       runBrainFlow(userId, clean, req.body?.image, {

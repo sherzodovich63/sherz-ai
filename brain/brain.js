@@ -365,14 +365,23 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
   // independent of whatever SHERZ_BRAIN_MODEL is configured to for normal
   // conversation — this guarantees the fast path stays fast even if that
   // env var points at something heavier.
-  const selectedModel = (voice && process.env.SHERZ_VOICE_MODEL)   // voice-gateway: a faster model just for spoken turns (optional)
+  const __baseModel = (voice && process.env.SHERZ_VOICE_MODEL)   // voice-gateway: a faster model just for spoken turns (optional)
     ? process.env.SHERZ_VOICE_MODEL
     : workMode
     ? workModelName()
     : isTrivialGreeting
       ? (process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini')
       : (process.env.SHERZ_BRAIN_MODEL || 'gpt-4.1-mini');
-  const llmTimeoutMs = workMode ? WORK_TIMEOUT_MS : 18000; // engineering answers are long
+  let __depth;
+  try {
+    const { pickDepth } = await import('./depthRouter.js');
+    __depth = pickDepth({ userId, userText, workMode, voice, isTrivialGreeting, baseModel: __baseModel });
+  } catch (__depthErr) {
+    console.warn('[depth] router unavailable, using defaults:', __depthErr?.message || __depthErr);
+    __depth = { level: 'normal', model: __baseModel, extra: {}, timeoutMs: 18000 };
+  }
+  const selectedModel = __depth.model;
+  const llmTimeoutMs = workMode ? WORK_TIMEOUT_MS : __depth.timeoutMs; // engineering answers are long
 
   try {
     const useStream = typeof onToken === 'function';
@@ -393,7 +402,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
           model: selectedModel,
           messages: finalMessages,
           temperature: 0.6,
-          stream: true,
+          stream: true, ...__depth.extra,
         },
         {
           timeout: llmTimeoutMs,
@@ -414,7 +423,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
         {
           model: selectedModel,
           messages: finalMessages,
-          temperature: 0.6,
+          temperature: 0.6, ...__depth.extra,
         },
         {
           timeout: llmTimeoutMs,
