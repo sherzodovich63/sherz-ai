@@ -26,6 +26,7 @@ import { loadProfileSummary, buildProfileSummaryBlock } from '../memory/profileS
 import { buildFullSystemContext } from './systemContext.js';
 import { withLanguage } from '../lib/locale.js';
 import { languageFactForMessages } from '../lib/linkLang.js';   // same function, but a link in the message no longer hides the person's own words
+import { SELF_TAIL } from '../lib/selfVoice.js';   // persona: who is speaking, repeated after the history
 import { withVoiceStyle } from './voiceStyle.js';   // voice-gateway
 import { markTiming } from '../lib/voice/timing.js';   // voice-speed
 import { workModelName, WORK_TIMEOUT_MS } from './workMode.js';
@@ -355,6 +356,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     // Put the language rule AFTER the history so earlier replies in another language can't outweigh it.
   {
     if (webContext) finalMessages.push({ role: 'system', content: webContext });   // live web results / honest limits (lib/webLookup.js)
+    finalMessages.push({ role: 'system', content: SELF_TAIL });
     const _langTail = languageFactForMessages(messages);
     if (_langTail) finalMessages.push({ role: 'system', content: _langTail });
   }

@@ -44,7 +44,7 @@ test('multipart: text + image arrive together; image becomes a data URL with the
     const r = await post(url, form({ message: 'bu nima?', userId: 'u1', conversationId: 'c1', expertMode: 'false' }, { buf: PNG, type: 'image/jpeg', name: 'lying.jpg' }));
     assert.equal(r.s, 200); assert.equal(r.j.body.message, 'bu nima?'); assert.equal(r.j.body.conversationId, 'c1');
     assert.ok(r.j.body.image.startsWith('data:image/png;base64,'), 'type decided by bytes, not the client label');
-    assert.deepEqual(r.j.info, { mime: 'image/png', bytes: PNG.length });
+    assert.deepEqual(r.j.info, { kind: 'photos', count: 1, bytes: PNG.length });
     assert.equal(r.j.body.expertMode, false, '"false" in a form is false');
     const r2 = await post(url, form({ message: 'x', expertMode: 'true' }, { buf: JPG })); assert.equal(r2.j.body.expertMode, true);
   }) === 'skip') t.skip('express not installed');

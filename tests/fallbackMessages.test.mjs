@@ -14,10 +14,10 @@ test('a separate timeout message exists and is not the quota message', () => {
 });
 
 test('every awaited withFallbackTimeout(...) call falls back to the timeout message', () => {
-  const calls = [...src.matchAll(/await withFallbackTimeout\(([\s\S]*?)\n\s*\);/g)].map(m => m[1]);
+  const calls = [...src.matchAll(/await withFallbackTimeout\((?!runWebLookup\()([\s\S]*?)\n\s*\);/g)].map(m => m[1]);
   assert.ok(calls.length >= 1);
   for (const c of calls) {
-    assert.match(c, /\{ said: TIMEOUT_FALLBACK_MSG \}/);
+    assert.match(c, /\{ said: (?:TIMEOUT_FALLBACK_MSG \}|sysMsg\('slow',)/);   // sysMsg('slow') = the same timeout message in the person's language; a web lookup that times out returns null and shows nothing
     assert.doesNotMatch(c, /QUOTA_FALLBACK_MSG/);
   }
 });

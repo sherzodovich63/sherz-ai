@@ -160,7 +160,7 @@ export async function getRelevantFacts({
 export function formatFactsForPrompt(facts = []) {
   if (!facts.length) return '';
   const lines = facts.map(f => {
-    const v = (f.value ?? f.text ?? '').toString();
+    const v = (f.value ?? f.text ?? '').toString().replace(/\s*\n\s*/g, ' ');   // memory-fix: a stored fact can never add a new line (= a new instruction) to the prompt
     if (isSummary(f)) {                                   // an earlier stretch of conversation: show its date, not the internal key (and allow its longer text)
       const d = /conversation_summary_(\d{4}-\d{2}-\d{2})/.exec(f.key || '');
       return `- [earlier conversation${d ? ' ' + d[1] : ''}] ${v}`.slice(0, 700);
@@ -170,6 +170,7 @@ export function formatFactsForPrompt(facts = []) {
   });
   return [
     "RELEVANT MEMORY FACTS (use only if helpful, never hallucinate):",
+    'In these notes "SHERZ", "SHERZ AI" and "the assistant" mean you.',
     ...lines
   ].join('\n');
 }
