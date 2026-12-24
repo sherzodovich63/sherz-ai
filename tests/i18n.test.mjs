@@ -68,11 +68,11 @@ test('wiring: page loads i18n.js, sends lang, has the picker; server threads lan
 });
 
 test('AI notice under the composer: three exact texts, replaces the keyboard hints, shown on phones too', () => {
-  assert.equal(I.translate('SHERZ is AI and can make mistakes.', 'ru'), 'SHERZ — это ИИ. Он может ошибаться.');
-  assert.equal(I.translate('SHERZ is AI and can make mistakes.', 'uz'), 'SHERZ — bu AI. U xato qilishi mumkin.');
-  assert.equal(I.translate('SHERZ — это ИИ. Он может ошибаться.', 'en'), 'SHERZ is AI and can make mistakes.');
+  assert.equal(I.translate('SHERZ can make mistakes.', 'ru'), 'SHERZ может ошибаться.');
+  assert.equal(I.translate('SHERZ can make mistakes.', 'uz'), 'SHERZ xato qilishi mumkin.');
+  assert.equal(I.translate('SHERZ может ошибаться.', 'en'), 'SHERZ can make mistakes.');
   const html = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.match(html, /<div class="ai-note" role="note">SHERZ is AI and can make mistakes\.<\/div>/);
+  assert.match(html, /<div class="ai-note" role="note">SHERZ can make mistakes\.<\/div>/);
   assert.doesNotMatch(html, /<div class="kbd-row">/); assert.equal((html.match(/id="refreshBtn"/g) || []).length, 1, 'duplicate id removed');
   assert.doesNotMatch(html, /<span class="kbd">Enter<\/span> send/);
 });
