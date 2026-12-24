@@ -11,8 +11,9 @@
 //
 // Provider waterfall:
 //   1. ElevenLabs (primary)   — best Uzbek/multilingual quality
-//   2. OpenAI TTS (fallback)  — kicks in automatically on 402/403 from ElevenLabs,
-//                               or if ELEVENLABS_API_KEY is missing/invalid
+//   2. Azure Speech (backup)  — kicks in automatically when ElevenLabs fails (lib/azureTts.js)
+//   3. OpenAI TTS (last)      — OpenAI shuts tts-1 down on 2027-01-06; after that only 1 and 2 speak
+// TTS_FORCE_BACKUP=1 skips ElevenLabs, to listen to the backup voice on purpose.
 //
 // Both providers configured entirely from .env — no code changes needed
 // when switching keys or upgrading plans.
@@ -30,6 +31,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import fetch from 'node-fetch';
+import { azureConfig, azureSpeak } from '../lib/azureTts.js';   // backup voice
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIG LOADERS
@@ -55,6 +57,7 @@ function loadElevenLabsConfig() {
 
 const EL_BASE   = () => (process.env.ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io').replace(/\/+$/, '');
 const OAI_BASE  = () => (process.env.OPENAI_BASE_URL     || 'https://api.openai.com').replace(/\/+$/, '');
+function forceBackup() { return process.env.TTS_FORCE_BACKUP === '1'; }
 const EL_TIMEOUT_MS = () => Number(process.env.ELEVENLABS_TIMEOUT_MS || 6000);   // no answer from ElevenLabs within this → fall back
 
 function loadOpenAITTSConfig() {
@@ -99,7 +102,12 @@ function oaiCfg() { if (_oaiCfg === undefined) _oaiCfg = loadOpenAITTSConfig(); 
     console.log('[tts] OpenAI TTS fallback NOT configured (OPENAI_API_KEY missing/invalid)');
   }
 
-  if (!el && !oai) {
+  const az = azureConfig();
+  if (az) console.log(`[tts] Azure Speech backup configured — region=${az.region}, uz=${az.voices.uz}, ru=${az.voices.ru}, other=${az.voices.other}`);
+  else console.log('[tts] Azure Speech backup NOT configured (AZURE_SPEECH_KEY / AZURE_SPEECH_REGION missing)');
+  if (forceBackup()) console.warn('[tts] TTS_FORCE_BACKUP=1 — ElevenLabs is skipped on purpose');
+
+  if (!el && !oai && !az) {
     console.warn('[tts] ⚠️ NO TTS provider configured at all — every /api/tts request will fail until at least one API key is set');
   }
 })();
@@ -137,9 +145,11 @@ function elTrip(err, now = Date.now()) {
   const hard = shouldFallback(err);
   _elDownUntil  = now + (hard ? hardCooldown() : softCooldown());
   _elDownReason = String(err?.message || err).slice(0, 80);
-  console.warn(`[tts] ElevenLabs paused for ${Math.round((_elDownUntil - now) / 1000)}s (${_elDownReason}) — using OpenAI TTS meanwhile`);
+  console.warn(`[tts] ElevenLabs paused for ${Math.round((_elDownUntil - now) / 1000)}s (${_elDownReason}) — using the backup voice meanwhile`);
 }
 function elReset() { if (_elDownUntil) console.log('[tts] ElevenLabs is working again'); _elDownUntil = 0; _elDownReason = ''; }
+let _lastSpeaker = '';
+function noteSpeaker(who) { if (who !== _lastSpeaker) console.log(`[tts] now speaking with ${who}`); _lastSpeaker = who; }   // one line per change, not per sentence
 /** tests / ops: forget the breaker state */
 export function resetTTSBreaker() { _elDownUntil = 0; _elDownReason = ''; _elProbing = false; }
 
@@ -257,12 +267,14 @@ async function callElevenLabs(text, opts = {}) {
 
   const voiceId = opts.voiceId || c.voiceId;
   const url = `${EL_BASE()}/v1/text-to-speech/${voiceId}/stream`;
+  const model = String(opts.model || c.model);
+  const newer = /^eleven_v[3-9]/.test(model);                                 // v3 / v4 answer 400 unsupported_model to optimize_streaming_latency; v4 uses only stability + similarity_boost
 
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), EL_TIMEOUT_MS());                // only waits for the response HEADERS; the audio itself may stream longer
   let response;
   try { response = await fetch(
-    `${url}?output_format=${c.outputFormat}&optimize_streaming_latency=3`,
+    `${url}?output_format=${c.outputFormat}${newer ? '' : '&optimize_streaming_latency=3'}`,
     {
       method:  'POST',
       headers: {
@@ -273,12 +285,14 @@ async function callElevenLabs(text, opts = {}) {
       signal: ac.signal,
       body: JSON.stringify({
         text,
-        model_id: opts.model || c.model,
+        model_id: model,
         voice_settings: {
           stability:         opts.stability        ?? c.stability,
           similarity_boost:  opts.similarityBoost  ?? c.similarityBoost,
-          style:             opts.style            ?? c.style,
-          use_speaker_boost: opts.speakerBoost     ?? c.speakerBoost,
+          ...(newer ? {} : {
+            style:             opts.style          ?? c.style,
+            use_speaker_boost: opts.speakerBoost   ?? c.speakerBoost,
+          }),
         },
       }),
     }
@@ -347,7 +361,7 @@ async function callOpenAITTS(text, opts = {}, { stream = false } = {}) {
  */
 async function ttsWithFallback(text, opts = {}, { stream = false } = {}) {
   // ── Try ElevenLabs (unless the breaker is open) ──────────────────────────
-  if (elCfg()) {
+  if (elCfg() && !forceBackup()) {
     const open = elBreakerOpen();
     const probe = !open && _elDownUntil !== 0 && !_elProbing;         // cooldown just ended: exactly ONE request re-tests it
     if (!open) {
@@ -364,24 +378,44 @@ async function ttsWithFallback(text, opts = {}, { stream = false } = {}) {
           } else throw voiceErr;
         }
         elReset();
+        noteSpeaker(`ElevenLabs (${opts.model || elCfg().model})`);
         return { provider: 'elevenlabs', elResponse };
       } catch (elErr) {
-        const canFallback = !!oaiCfg();
+        const canFallback = !!oaiCfg() || !!azureConfig();
         if (shouldFallback(elErr) || canFallback) {
           elTrip(elErr);
-          console.warn(`[tts] ElevenLabs error (${elErr.message.slice(0, 80)}) — falling back to OpenAI TTS`);
+          console.warn(`[tts] ElevenLabs error (${elErr.message.slice(0, 300)}) — falling back to the backup voice`);
           // fall through
         } else {
           throw elErr; // nothing to fall back to
         }
       } finally { _elProbing = false; }
     }
-  } else {
-    console.log('[tts] ElevenLabs not configured — using OpenAI TTS directly');
+  } else if (!elCfg()) {
+    console.log('[tts] ElevenLabs not configured — using the backup voice directly');
+  }
+
+  // ── Backup: Azure Speech ─────────────────────────────────────────────────
+  const az = azureConfig();
+  let azErr = null;
+  if (az) {
+    try {
+      const { response, voice } = await azureSpeak(text, { cfg: az, fetchImpl: fetch });
+      noteSpeaker('Azure Speech');
+      const contentType = response.headers.get('content-type') || 'audio/mpeg';
+      if (stream) return { provider: 'azure', oaResponse: response, contentType, model: voice };
+      const chunks = [];
+      for await (const chunk of response.body) chunks.push(chunk);
+      return { provider: 'azure', buffer: Buffer.concat(chunks), contentType, model: voice };
+    } catch (e) {
+      azErr = e;
+      console.warn(`[tts] Azure Speech error (${String(e.message).slice(0, 300)})${oaiCfg() ? ' — trying OpenAI TTS' : ''}`);
+    }
   }
 
   // ── Fallback: OpenAI ─────────────────────────────────────────────────────
   if (!oaiCfg()) {
+    if (azErr) throw azErr;
     throw new Error(
       'TTS not configured: ELEVENLABS_API_KEY failed or missing, ' +
       'and OPENAI_API_KEY is also missing. Set at least one in .env.'
@@ -389,6 +423,7 @@ async function ttsWithFallback(text, opts = {}, { stream = false } = {}) {
   }
 
   const result = await callOpenAITTS(text, opts, { stream });
+  noteSpeaker('OpenAI');
   return result; // { provider: 'openai', buffer | oaResponse, contentType }
 }
 
@@ -405,7 +440,7 @@ export async function streamTTS(text, res, opts = {}) {
   const clean = sanitizeForSpeech(text);
   if (!clean) { res.status(204).end(); return; }
 
-  if (!elCfg() && !oaiCfg()) {
+  if (!elCfg() && !oaiCfg() && !azureConfig()) {
     res.status(503).json({ ok: false, error: 'TTS not configured' });
     return;
   }
@@ -440,8 +475,8 @@ export async function streamTTS(text, res, opts = {}) {
   if (result.oaResponse) {
     res.setHeader('Content-Type',   result.contentType);
     res.setHeader('Cache-Control',  'no-cache');
-    res.setHeader('X-TTS-Provider', 'openai');
-    res.setHeader('X-TTS-Model',    opts.openaiModel || oaiCfg()?.model || 'tts-1');
+    res.setHeader('X-TTS-Provider', result.provider);
+    res.setHeader('X-TTS-Model',    result.model || opts.openaiModel || oaiCfg()?.model || 'tts-1');
     result.oaResponse.body.pipe(res);
     return new Promise((resolve, reject) => {
       result.oaResponse.body.on('end',   resolve);
@@ -478,7 +513,7 @@ export async function getTTSBuffer(text, opts = {}) {
     };
   }
 
-  return result; // OpenAI already returns a buffer
+  return result; // Azure and OpenAI already return a buffer
 }
 
 /**
@@ -488,9 +523,11 @@ export async function getTTSBuffer(text, opts = {}) {
 export async function pingElevenLabs() {
   const el  = elCfg();
   const oai = oaiCfg();
+  const az  = azureConfig();
 
   const status = {
     elevenlabs: { configured: !!el, ...(elBreakerOpen() ? { paused: true, pausedForSec: Math.ceil((_elDownUntil - Date.now()) / 1000), reason: _elDownReason } : {}) },
+    azure:      { configured: !!az },
     openai:     { configured: !!oai, model: oai?.model, voice: oai?.voice },
   };
 
@@ -516,10 +553,10 @@ export async function pingElevenLabs() {
     }
   }
 
-  const ok = !!(status.elevenlabs.ok || (oai && status.elevenlabs.ok === false));
+  const ok = !!(status.elevenlabs.ok || ((az || oai) && status.elevenlabs.ok === false));
   return {
     ok,
-    provider: status.elevenlabs.ok ? 'elevenlabs' : (oai ? 'openai_fallback' : 'none'),
+    provider: status.elevenlabs.ok ? 'elevenlabs' : (az ? 'azure_backup' : oai ? 'openai_fallback' : 'none'),
     ...status,
   };
 }
