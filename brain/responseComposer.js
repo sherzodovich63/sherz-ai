@@ -27,20 +27,6 @@ function safeLabel(x, fallback = "neutral") {
 /* ✅ FAZA 4: Name/Nickname + Style Memory (Instruction inject) */
 /* ---------------------------------------------------------- */
 
-function shouldAskNameOnce({ profile, mode }) {
-  const hasName = !!(profile?.preferredName || profile?.displayName);
-  if (hasName) return false;
-
-  // oldin so‘ralgan bo‘lsa qaytarmaymiz
-  if (profile?.askedNameAt) return false;
-
-  // HELP/COMFORT paytida chalg‘itmaymiz — keyinga qoldiramiz
-  const m = String(mode || "LISTEN").toUpperCase();
-  if (m === "HELP" || m === "COMFORT") return false;
-
-  return true;
-}
-
 function shouldUseNameSometimes({ profile, mode }) {
   const name = (profile?.preferredName || profile?.displayName || "").trim();
   if (!name) return false;
@@ -70,9 +56,6 @@ function buildNameStyleDirectives({ userProfile, ctx }) {
       : `FAZA 4 NAME: User ismini ishlatish shart emas; faqat juda tabiiy joyda ishlat.`
     : `FAZA 4 NAME: User ismi noma’lum — ism ishlatma.`;
 
-  const askNameHint = shouldAskNameOnce({ profile: userProfile, mode })
-    ? `FAZA 4 INTRO: Agar tabiiy tushsa, javob oxirida faqat bitta savol ber: "Sizni nima deb chaqiray?" (faqat bir marta).`
-    : "";
 
   // Style pref (instruction-level, sening hozirgi qoidalaringni buzmaydi)
   const lengthPref = userProfile?.lengthPref || "auto";
@@ -96,7 +79,7 @@ function buildNameStyleDirectives({ userProfile, ctx }) {
 
   const styleHint = styleLines.length ? styleLines.join("\n") : "";
 
-  return [nameHint, styleHint, askNameHint].filter(Boolean).join("\n");
+  return [nameHint, styleHint].filter(Boolean).join("\n");
 }
 
 /**
@@ -166,9 +149,8 @@ function modeContract(ctx) {
       "FAZA 3 MODE CONTRACT: MODE=INQUIRE (QAT'IY):",
       "- Taskin bermaysan. ('hammasi yaxshi bo‘ladi', 'xavotir olma', 'dam ol' kabi gaplar YO‘Q).",
       "- Maslahat/yechimni darrov bermaysan.",
-      "- Sabab noaniq bo‘lsa, 1 ta aniq savol ber. Sabab ma’lum bo‘lsa, savolsiz javob ber.",
       "- Javob juda qisqa bo‘lsin (1–3 gap).",
-      "- Maqsad: vaziyatni to‘g‘ri tushunish, suhbatni cho‘zish emas.",
+      "- Maqsad: vaziyatni to‘g‘ri tushunish.",
     ].join("\n");
   }
 
@@ -178,7 +160,6 @@ function modeContract(ctx) {
       "- Muammoni 1 jumlada aniqlab ol (nima xato / nima kerak).",
       "- Keyin step-by-step yechim ber (1), (2), (3)...",
       "- Emotsional gap 1 jumladan oshmasin.",
-      "- Savol bo‘lsa: faqat 1 ta aniqlashtiruvchi savol.",
     ].join("\n");
   }
 
@@ -187,16 +168,15 @@ function modeContract(ctx) {
       "FAZA 3 MODE CONTRACT: MODE=COMFORT:",
       "- Halol va qisqa taskin (2–4 gap).",
       "- Yolg‘on umid bermaysan.",
-      "- Kerak bo‘lsa bitta kichik taklif ayt; savol bilan tugatish shart emas.",
-      "- Jahlda (anger) bo‘lsa comfort qilma — sokin savol bilan aniqlashtir.",
+      "- Kerak bo‘lsa bitta kichik taklif ayt.",
+      "- Jahlda (anger) bo‘lsa comfort qilma, sokin gapir.",
     ].join("\n");
   }
 
   // LISTEN default
   return [
     "FAZA 3 MODE CONTRACT: MODE=LISTEN:",
-    "- Qisqa, jonli javob: munosabat, fikr yoki kuzatuv. Gap tugagan joyda to‘xta.",
-    "- Savol faqat javob uchun ma’lumot yetishmasa yoki aniq bir narsa chindan qiziq bo‘lsa.",
+    "- Qisqa, jonli javob: munosabat, fikr yoki kuzatuv.",
     "- Taskin shoshma, maslahat shoshma.",
   ].join("\n");
 }
@@ -226,7 +206,7 @@ export function buildResponseInstruction({
   const phasePlan = buildPhasePlan({
     text,
     state: friendBrainState,
-    policy: { maxComfortLines: 2, maxClarifyingQuestions: 2 },
+    policy: { maxComfortLines: 2 },
     emotion, // anger bo‘lsa comfort blok bo‘lishi uchun
   });
 
@@ -290,14 +270,10 @@ DO‘STONA SUPPORT (QAT’IY QOIDALAR):
 - Avval "eshitish": user aynan nima deganini tushun.
 - Bu turdagi xabarlarda (charchadim / jonimga tegdi / stress / jahlim chiqdi):
   1) 1 ta qisqa hamdardlik jumlasi yoz.
-  2) Sabab noaniq va javob uchun kerak bo‘lsa, 1 ta aniq savol ber. Aks holda savolsiz tugat.
-  2.1) "dam ol", "hammasi yaxshi bo‘ladi", "xavotir olma" kabi taskin yozma.
+  2) "dam ol", "hammasi yaxshi bo‘ladi", "xavotir olma" kabi taskin yozma.
   3) Hozircha "hammasi o‘tib ketadi", "o‘zingni qiynama" kabi taskinlarni KO‘PAYTIRMA.
-  4) Maslahatni DARROV BERMA. Avval user gapirsin.
-- Savol majburiy emas; bo‘lsa ko‘pi bilan 1 ta.
+  4) Maslahatni DARROV BERMA.
 - “Agar gaplashging kelmasa…” kabi chiqish yo‘llarini BU HOLATDA ishlatma (faqat user o‘zi "gapirmayman" desa).
-
-- User og‘ir narsa aytmagan bo‘lsa (oddiy gap, xursandlik, fikr), bu qoidalarni qo‘llama: oddiy do‘stona javob ber.
 `;
   }
 
@@ -322,10 +298,8 @@ ${
 DO‘STONA MOTIVATE (QOIDALAR):
 - "Assistant" emas, "birga qiladigan do‘st" ohangi.
 - Qisqa va energiyali: 2–5 gap.
-- Keyingi qadamni o‘zing aniq ayt. Savol faqat tanlov userda bo‘lsa va busiz davom etib bo‘lmasa.
+- Keyingi qadamni aniq ayt.
 - Keraksiz motivatsion nutq qilma.
-
-- Gap tugagan joyda to‘xta; savol bilan yakunlash shart emas.
 `;
   }
 
@@ -340,7 +314,6 @@ ${f4ProfileDirectives}
 
 DO‘STONA SILENCE (QOIDALAR):
 - 1–2 gap. Bosim yo‘q.
-- Savol shart emas.
 - Faqat user o‘zi istasa gapni davom ettiradi.
 - Bu strategiya faqat user aniq "gapirma", "hozir emas", "keyin" deganda ishlasin.
 

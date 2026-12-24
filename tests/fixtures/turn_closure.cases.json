@@ -1,0 +1,17 @@
+{"note":"label: habit = the closing question should go; needed = it must stay. source real = from live screenshots of 2026-12-24, written = invented to cover a situation. Replace written cases with labeled real ones.",
+"cases":[
+{"source":"real","label":"habit","user":"SHERZ haqida nima deb o'ylaysan?","prev":["SHERZ hali o‘z yo‘lida. Sen nima deb o‘ylaysan, SHERZdan nimani kutasan?","Ajoyib fikr! SHERZ bilan suhbatlar davomida nimasi eng foydali yoki qiziqarli bo‘lyapti?"],"reply":"SHERZ haqida o‘ylashimcha, u doimo rivojlanishga intilayotgan va foydali hamroh. Sen uchun u qanday yordam beradi yoki nima o‘zgartirishi kerak?"},
+{"source":"real","label":"habit","user":"SHERZ haqida nima deb o'ylaysan?","prev":["Sen uchun u qanday yordam beradi yoki nima o‘zgartirishi kerak?"],"reply":"Men SHERZman, senga yaqin do‘st va fikr almashuvchi. Menga nima haqida gaplashishni istaysan?"},
+{"source":"real","label":"habit","user":"Bugun kayfiyatim yaxshi, sen-chi?","prev":["Men SHERZman. Menga nima haqida gaplashishni istaysan?"],"reply":"Kayfiyating yaxshi eshitilishi yoqimli. Men doim tayyorman, sen bilan gaplashishga. Bugun nimani qilishni rejalashtirgansan?"},
+{"source":"written","label":"habit","user":"Rahmat, tushunarli","prev":[],"reply":"Arzimaydi, yaxshi chiqdi. Yana biror narsa kerakmi?"},
+{"source":"written","label":"habit","user":"ok thanks","prev":[],"reply":"Glad that settled it. Is there something you want to add?"},
+{"source":"written","label":"habit","user":"Finally finished the kitchen shelves","prev":["Nice. What did you use for the brackets?","Pine works. Are you painting them?"],"reply":"That is a solid weekend of work. How do you feel?"},
+{"source":"written","label":"habit","user":"Сегодня был хороший день","prev":[],"reply":"Рад это слышать, такие дни держат на плаву. Какие планы на вечер?"},
+{"source":"written","label":"needed","user":"Menga sovg'a tanlashda yordam ber","prev":["Zo‘r. Yana nima bor?"],"reply":"Bajonidil, bunda eng muhimi odamning o‘zi. Sovg‘a kimga va budjeting qancha?"},
+{"source":"written","label":"needed","user":"Help me plan a trip","prev":["Sure. Anything else?","Ok. What else?"],"reply":"Good time of year for it. Where are you going and for how many days?"},
+{"source":"written","label":"needed","user":"Помоги выбрать ноутбук","prev":[],"reply":"Тут всё решают задачи и бюджет. Для чего он нужен и сколько готов потратить?"},
+{"source":"written","label":"needed","user":"My sister stopped answering my calls","prev":["That sounds heavy. What happened?"],"reply":"That silence hurts more than an argument. Did your sister say anything before it started?"},
+{"source":"written","label":"needed","user":"Kecha akam bilan urishib qoldim","prev":[],"reply":"Yaqin odam bilan urishish og‘ir. Akang bilan nima ustida chiqdi?"},
+{"source":"written","label":"needed","user":"qulf","prev":["Qaysi xona?","Rangi-chi?"],"reply":"Qaysi qulf?"},
+{"source":"written","label":"needed","user":"I moved the meeting to Tuesday","prev":[],"reply":"Tuesday works better anyway. Is the meeting still at the old office?"}
+]}

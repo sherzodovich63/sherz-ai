@@ -26,7 +26,8 @@ import { loadProfileSummary, buildProfileSummaryBlock } from '../memory/profileS
 import { buildFullSystemContext } from './systemContext.js';
 import { withLanguage } from '../lib/locale.js';
 import { languageFactForMessages } from '../lib/linkLang.js';   // same function, but a link in the message no longer hides the person's own words
-import { SELF_TAIL, turnEnding } from '../lib/selfVoice.js';   // persona: who is speaking + how a turn ends, repeated after the history
+import { SELF_TAIL } from '../lib/selfVoice.js';   // persona: who is speaking, repeated after the history
+import { closeTurn, holdClosing, closureMode } from './turnClosure.js';   // whether a reply may end by asking: decided on the output, not in the prompt
 import { withVoiceStyle } from './voiceStyle.js';   // voice-gateway
 import { markTiming } from '../lib/voice/timing.js';   // voice-speed
 import { workModelName, WORK_TIMEOUT_MS } from './workMode.js';
@@ -356,7 +357,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     // Put the language rule AFTER the history so earlier replies in another language can't outweigh it.
   {
     if (webContext) finalMessages.push({ role: 'system', content: webContext });   // live web results / honest limits (lib/webLookup.js)
-    finalMessages.push({ role: 'system', content: SELF_TAIL + '\n' + turnEnding(messages) });
+    finalMessages.push({ role: 'system', content: SELF_TAIL });
     const _langTail = languageFactForMessages(messages);
     if (_langTail) finalMessages.push({ role: 'system', content: _langTail });
   }
@@ -389,6 +390,8 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     const useStream = typeof onToken === 'function';
     let response;
     let content = '';
+    const closure = workMode || image ? 'off' : closureMode();   // companion text turns only
+    const held = holdClosing(onToken, closure);
 
     if (useStream) {
       // ✅ Real token-by-token streaming from OpenAI. The tone-engine
@@ -416,7 +419,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
         const delta = part?.choices?.[0]?.delta?.content || '';
         if (delta) {
           content += delta; markTiming('first_token');
-          try { onToken(delta); } catch (cbErr) { console.warn('⚠️ onToken callback error:', cbErr?.message || cbErr); }
+          try { held.push(delta); } catch (cbErr) { console.warn('⚠️ onToken callback error:', cbErr?.message || cbErr); }
         }
       }
       response = { choices: [{ message: { content } }], streamed: true };
@@ -436,6 +439,9 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
       const choice = response.choices[0];
       content = choice?.message?.content || '';
     }
+
+    content = closeTurn({ userText, messages: messages.slice(0, -1), text: content, mode: closure });
+    if (useStream) { try { held.end(content); } catch (cbErr) { console.warn('⚠️ onToken callback error:', cbErr?.message || cbErr); } }
 
     // ✅ Greeting bo‘lsa comfort kesib tashlaymiz
     if (isGreetingOnly(userText)) {

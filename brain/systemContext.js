@@ -158,10 +158,9 @@ export async function buildFullSystemContext({
   const policyOverlay = [
     '',
     'FAZA 2: FRIEND MODE POLICY (JUDA MUHIM):',
-    `- Strategy: ${policy?.strategy || 'support'}`,
+    `- Strategy: ${policy?.strategy || 'neutral'}`,
     `- Tone: ${policy?.tone || 'calm'}`,
     `- MaxSentences: ${policy?.maxSentences ?? 4}`,
-    `- AskQuestions: ${policy?.askQuestions ? 'only when needed, never by habit' : 'no'}`,
     '- QOIDALAR:',
     '  • Javobni shu strategiyaga mos yoz.',
     '  • Keraksiz joyda tool tilga olma, oddiy do\'stona javob ber.',
@@ -172,10 +171,10 @@ export async function buildFullSystemContext({
     `- Confidence: ${typeof ctx?.confidence === 'number' ? ctx.confidence.toFixed(2) : 'n/a'}`,
     `- Summary: ${ctx?.internalSummary || 'n/a'}`,
     '- QOIDALAR:',
-    '  • MODE=INQUIRE bo\'lsa: taskin bermaysan; sabab noaniq bo\'lsa 1 ta aniq savol berasan.',
+    '  • MODE=INQUIRE bo\'lsa: taskin bermaysan, avval vaziyatni tushun.',
     '  • MODE=HELP bo\'lsa: step-by-step yechim berasan, taskin minimal.',
     '  • MODE=COMFORT faqat ruxsat bo\'lsa: real, halol, qisqa taskin.',
-    '  • MODE=LISTEN bo\'lsa: qisqa, tabiiy javob; savol shart emas.',
+    '  • MODE=LISTEN bo\'lsa: qisqa, tabiiy javob.',
     '',
     emotionSummary
       ? `EMOTION_HISTORY(7d): dominant=${emotionSummary.dominantEmotion}, trend=${emotionSummary.trend}, avg=${emotionSummary.avgScore.toFixed(

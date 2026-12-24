@@ -2,7 +2,6 @@
 
 export const PHASES = Object.freeze({
   LISTEN: "LISTEN",
-  CAUSE: "CAUSE",
   ANALYZE: "ANALYZE",
   HELP: "HELP",
   COMFORT: "COMFORT",
@@ -27,20 +26,18 @@ export function decideResponsePolicy({ text, emotion }) {
       strategy: "silence",
       tone: "soft",
       maxSentences: 2,
-      askQuestions: false,
       allowEmotionReflect: false,
       useTools: false,
     };
   }
 
-  // ✅ “charchadim / jonim yo‘q” — SUPPORT (LISTEN + 1 savol)
+  // ✅ “charchadim / jonim yo‘q” — SUPPORT
   const tiredSignal = /\b(charchadim|jonim yo['’]?q|holdan toydim)\b/.test(t);
   if (tiredSignal) {
     return {
       strategy: "support",
       tone: "warm",
       maxSentences: 3,
-      askQuestions: true,
       allowEmotionReflect: true,
       useTools: false,
     };
@@ -55,7 +52,6 @@ export function decideResponsePolicy({ text, emotion }) {
       strategy: "support",
       tone: "warm",
       maxSentences: 4,
-      askQuestions: true,
       allowEmotionReflect: true,
       useTools: false,
     };
@@ -69,17 +65,15 @@ export function decideResponsePolicy({ text, emotion }) {
       strategy: "motivate",
       tone: "energetic",
       maxSentences: 5,
-      askQuestions: true,
       allowEmotionReflect: false,
       useTools: false,
     };
   }
 
   return {
-    strategy: "support",
+    strategy: "neutral",   // was "support": every ordinary message got the template for tired / stressed people
     tone: "calm",
     maxSentences: 3,
-    askQuestions: true,
     allowEmotionReflect: false,
     useTools: false,
   };
@@ -134,7 +128,10 @@ export function buildPhasePlan({ text, state = {}, policy, emotion } = {}) {
     intent.comfortRequested ||
     (!isAnger && intent.distress && helpDone && comfortFriendly);
 
-  const phases = [PHASES.LISTEN, PHASES.CAUSE, PHASES.ANALYZE, PHASES.HELP];
+  // ordinary messages get no phase script; ANALYZE and HELP apply only when there is a problem or a request
+  const phases = intent.distress || intent.helpRequested || intent.comfortRequested || isAnger || comfortFriendly
+    ? [PHASES.LISTEN, PHASES.ANALYZE, PHASES.HELP]
+    : [PHASES.LISTEN];
   if (comfortAllowed) phases.push(PHASES.COMFORT);
 
   return {
@@ -143,7 +140,6 @@ export function buildPhasePlan({ text, state = {}, policy, emotion } = {}) {
     gates: {
       comfortAllowed,
       maxComfortLines: policy?.maxComfortLines ?? 2,
-      maxClarifyingQuestions: policy?.maxClarifyingQuestions ?? 2,
     },
   };
 }
@@ -157,17 +153,13 @@ export function buildPolicyDirectives({ phases, gates } = {}) {
       "LISTEN bosqichi: Aynan user nima aytganiga ishora qil — umumiy 'tushunaman' emas.",
       "Masalan, user 'ish charchatdi' desa — 'charchading' deb qaytarma, 'ish seni charchatgan ekan' kabi aniq gapir.",
     ].join(" "),
-    CAUSE: [
-      "CAUSE bosqichi: Faqat user muammo aytgan va sababi noaniq bo'lsa, bitta ANIQ savol ber — mavhum 'nega bunday his qilyapsan' emas.",
-      "Muammo bo'lmasa bu bosqichni o'tkazib yubor. Savol bersang, voqea, odam yoki vaqtga ishora qiluvchi savol ber: 'Bugun aniq nima bo'ldi?' yoki 'Kim bilan gaplashgandan keyin shunday bo'lding?'",
-    ].join(" "),
     ANALYZE: [
       "ANALYZE bosqichi: Eshitganlaringni bir-biriga bog'la — pattern ko'rsat, lekin tashxis qo'yma.",
       "'Menimcha bu ... bilan bog'liq' shaklida taklif qil, 'Sizda ... bor' deb hukm chiqarma.",
     ].join(" "),
     HELP: [
       "HELP bosqichi: Bitta aniq, kichik va bajarilishi mumkin bo'lgan qadam taklif qil.",
-      "Uzun ro'yxat berma — eng muhim BITTA narsani ayt va shu yerda to'xta.",
+      "Uzun ro'yxat berma — eng muhim BITTA narsani ayt.",
     ].join(" "),
     COMFORT: [
       "COMFORT bosqichi: Halol bo'l — 'hammasi yaxshi bo'ladi' kabi umumiy va’dalarni berma.",
@@ -181,7 +173,6 @@ export function buildPolicyDirectives({ phases, gates } = {}) {
     `PHASE_ENGINE: ${list.join(" -> ")}`,
     ...phaseLines,
     `RULE: Hech qachon taskin/ovutish yozma, agar PHASE_ENGINE ichida COMFORT bo‘lmasa.`,
-    `RULE: Savol majburiy emas. Haqiqatan kerak bo'lsa — max ${gates?.maxClarifyingQuestions ?? 2} ta.`,
     gates?.comfortAllowed
       ? `RULE: COMFORT max ${gates?.maxComfortLines ?? 2} gap — cho'zib yuborma.`
       : "",
