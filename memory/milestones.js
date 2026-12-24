@@ -124,7 +124,7 @@ async function generateMilestoneMessage({ milestone, alreadyShown }) {
 
   try {
     const r = await openai.chat.completions.create({
-      model: process.env.SHERZ_MILESTONE_MODEL || 'gpt-4o-mini',
+      model: process.env.SHERZ_MILESTONE_MODEL || 'gpt-6-luna',
       messages: [
         {
           role: 'system',

@@ -373,8 +373,8 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     : workMode
     ? workModelName()
     : isTrivialGreeting
-      ? (process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini')
-      : (process.env.SHERZ_BRAIN_MODEL || 'gpt-4.1-mini');
+      ? (process.env.SHERZ_FAST_MODEL || 'gpt-6-luna')
+      : (process.env.SHERZ_BRAIN_MODEL || 'gpt-6-luna');
   let __depth;
   try {
     const { pickDepth } = await import('./depthRouter.js');

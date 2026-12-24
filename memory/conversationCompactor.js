@@ -84,7 +84,7 @@ export function buildChunkText(chunk, budget = CHUNK_TEXT_BUDGET) {
 async function summarizeChunkWithLLM(chunkText) {
   try {
     const r = await openai.chat.completions.create({
-      model: process.env.SHERZ_SUMMARY_MODEL || 'gpt-4o-mini',
+      model: process.env.SHERZ_SUMMARY_MODEL || 'gpt-6-luna',
       messages: [
         {
           role: 'system',

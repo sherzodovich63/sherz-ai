@@ -46,7 +46,7 @@ try {
     assert.equal(r.choices[0].message.content, 'ok'); assert.equal(seen.length, 1);
   });
   await t('older models pass through untouched', async () => {
-    await client.chat.completions.create({ model: 'gpt-4o-mini', messages: M, temperature: 0.2, max_tokens: 40, response_format: { type: 'json_object' } });
+    await client.chat.completions.create({ model: 'gpt-5-chat-latest', messages: M, temperature: 0.2, max_tokens: 40, response_format: { type: 'json_object' } });
     assert.equal(seen[0].temperature, 0.2); assert.equal(seen[0].max_tokens, 40); assert.equal(seen[0].reasoning_effort, undefined);
   });
   await t('explicit caller settings are kept (effort, big cap, temperature 1)', () => {
@@ -55,13 +55,13 @@ try {
   });
   const tools = [{ type: 'function', function: { name: 'f', parameters: { type: 'object', properties: {} } } }];
   await t('tools: model that refuses "none" -> tool model, then learned', async () => {
-    process.env.SHERZ_TOOL_MODEL = 'gpt-4.1';
+    process.env.SHERZ_TOOL_MODEL = 'gpt-6-sol';
     const r = await client.chat.completions.create({ model: 'gpt-6.1-sol', messages: M, tools, temperature: 0.6, max_tokens: 100 });
     assert.equal(r.choices[0].message.content, 'ok');
-    assert.equal(seen.at(-1).model, 'gpt-4.1'); assert.equal(seen.at(-1).reasoning_effort, undefined);
+    assert.equal(seen.at(-1).model, 'gpt-6-sol');
     const before = seen.length;
     await client.chat.completions.create({ model: 'gpt-6.1-sol', messages: M, tools });
-    assert.equal(seen.length, before + 1, 'second tool call must go straight to the tool model'); assert.equal(seen.at(-1).model, 'gpt-4.1');
+    assert.equal(seen.length, before + 1, 'second tool call must go straight to the tool model'); assert.equal(seen.at(-1).model, 'gpt-6-sol');
   });
   await t('unknown unsupported parameter is dropped and remembered', async () => {
     await client.chat.completions.create({ model: 'gpt-6.1-sol', messages: M, seed: 7 });

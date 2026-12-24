@@ -10,7 +10,7 @@
 // Env (all optional):  SHERZ_DEPTH_ROUTING=0 (off: old behaviour) | SHERZ_DEEP_MODEL | SHERZ_DEEP_EFFORT (low|medium|high|xhigh, default high)
 //   SHERZ_NORMAL_EFFORT (default low) | SHERZ_WORK_EFFORT (default medium) | SHERZ_DEEP_MAX_TOKENS (default 16000)
 //   SHERZ_DEEP_PER_HOUR (default 60 deep turns per person per hour; above that the turn runs as normal) | SHERZ_VOICE_DEEP=1
-import { isReasoningModel } from '../lib/openaiCompat.js';
+import { isReasoningModel, liteEffort } from '../lib/openaiCompat.js';
 
 const EFFORTS = new Set(['low', 'medium', 'high', 'xhigh']);   // the API rejects "none" and "max" for these models
 const pickEffort = (v, d) => { const x = String(v || '').trim().toLowerCase(); return EFFORTS.has(x) ? x : d; };
@@ -60,7 +60,7 @@ function allowDeep(userId, peek) {
 
 export function pickDepth(o = {}) {
   const { userId, userText = '', workMode = null, voice = false, isTrivialGreeting = false, expertMode = false, peek = false } = o;
-  const base = o.baseModel || process.env.SHERZ_BRAIN_MODEL || 'gpt-4.1-mini';
+  const base = o.baseModel || process.env.SHERZ_BRAIN_MODEL || 'gpt-6-luna';
   if (process.env.SHERZ_DEPTH_ROUTING === '0') return { level: 'normal', model: base, extra: {}, timeoutMs: 18000, score: 0, reasons: ['routing-off'] };
 
   const text = String(userText || '').trim();
@@ -86,7 +86,7 @@ export function pickDepth(o = {}) {
   } else if (level === 'work') {
     if (reasoning) extra = { reasoning_effort: score >= 2 ? 'high' : pickEffort(process.env.SHERZ_WORK_EFFORT, 'medium') };
   } else if (reasoning) {
-    extra = { reasoning_effort: level === 'fast' ? 'low' : pickEffort(process.env.SHERZ_NORMAL_EFFORT, 'low') };
+    extra = { reasoning_effort: level === 'fast' ? liteEffort(model) : pickEffort(process.env.SHERZ_NORMAL_EFFORT, 'low') };
   }
   if (!peek) console.log(`[depth] level=${level} model=${model}${extra.reasoning_effort ? ' effort=' + extra.reasoning_effort : ''} score=${score}${reasons.length ? ' (' + reasons.join(',') + ')' : ''}`);
   return { level, model, extra, timeoutMs, score, reasons };

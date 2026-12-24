@@ -66,7 +66,7 @@ function getLastUserText(messages = []) {
  * @param {number} [params.maxToolHops=5] - safety cap so a confused loop can't run away
  * @returns {Promise<{ type:string, content:string, toolTrace:Array, hops:number }>}
  */
-export async function runExpertTurn({ userId, messages, prisma, image, onToken, maxToolHops = 5, workMode = null, agentGate = null, conversationId = null, helperHub = null, trust = null, runs = null, consent = null, run = null, continuation = false, autonomy = null, conventions = null, docRequest = null, onProgress = null, lang = null }) {
+export async function runExpertTurn({ userId, messages, prisma, image, onToken, maxToolHops = 5, workMode = null, agentGate = null, conversationId = null, helperHub = null, trust = null, runs = null, consent = null, run = null, continuation = false, autonomy = null, conventions = null, docRequest = null, onProgress = null, lang = null, webContext = null }) {
   console.log('🛠️ SHERZ Expert Mode turn', { userId, msgCount: messages?.length, maxToolHops });
 
   // 1) Safety — same gate as normal chat; Expert Mode does not bypass it
@@ -191,6 +191,7 @@ export async function runExpertTurn({ userId, messages, prisma, image, onToken, 
     ].join('\n') +
     (habitsBlock ? '\n\n' + habitsBlock : '') +
     (conventionsBlock ? '\n\n' + conventionsBlock : '') +
+    (webContext ? '\n\n' + webContext : '') +          // live web results / honest limits (lib/webLookup.js)
     '\n\n' + LANGUAGE_REMINDER;
 
   const finalMessages = [
@@ -220,7 +221,7 @@ export async function runExpertTurn({ userId, messages, prisma, image, onToken, 
       emitProgress({ id: plan.id, state: 'running', kind: image ? 'image' : 'file', files, label: image ? '🎨 Generating the picture…' : `⏳ Generating ${files.join(', ') || 'your file'}…` });
     } catch { /* ignore */ }
   };
-  const model = process.env.OPENAI_EXPERT_MODEL || process.env.OPENAI_CHAT_MODEL || 'gpt-4o';
+  const model = process.env.OPENAI_EXPERT_MODEL || process.env.OPENAI_CHAT_MODEL || 'gpt-6-luna';
 
   let hops = 0;
   let fakeLinkRetries = 0, claimRetries = 0;

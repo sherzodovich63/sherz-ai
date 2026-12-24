@@ -43,7 +43,7 @@ export async function detectEmotion({ userId = 'LOCAL_USER', text }) {
     const model =
       process.env.SHERZ_EMOTION_MODEL ||
       process.env.SHERZ_BRAIN_MODEL ||
-      'gpt-4.1-mini';
+      'gpt-6-luna';
 
     const response = await openai.chat.completions.create({
       model,

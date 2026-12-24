@@ -1619,7 +1619,7 @@ async function runSkillSearchQA({ clean, lower }) {
     try {
       const synthesis = await openai.chat.completions.create(
         {
-          model: process.env.SHERZ_BRAIN_MODEL || 'gpt-4.1-mini',
+          model: process.env.SHERZ_BRAIN_MODEL || 'gpt-6-luna',
           temperature: 0.5,
           messages: [
             {
@@ -2231,7 +2231,7 @@ async function agentSaveReply({ userId, run, text }) {
 }
 const spaceGeneratorLlm = async ({ system, user }) => {          // "Describe your role" → Work Space profile (JSON); the router falls back to a template if this throws
   const r = await openai.chat.completions.create({
-    model: process.env.SHERZ_SPACE_GEN_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini',
+    model: process.env.SHERZ_SPACE_GEN_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-6-luna',
     messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     response_format: { type: 'json_object' }, temperature: 0.4, max_tokens: 700,
   }, { timeout: 20000 });
@@ -2239,7 +2239,7 @@ const spaceGeneratorLlm = async ({ system, user }) => {          // "Describe yo
 };
 const companionLlm = async ({ system, user }) => {          // extracts "teach me how to…" steps from a message (JSON); the module falls back to simple pattern rules if this throws
   const r = await openai.chat.completions.create({
-    model: process.env.SHERZ_COMPANION_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini',
+    model: process.env.SHERZ_COMPANION_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-6-luna',
     messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     response_format: { type: 'json_object' }, temperature: 0, max_tokens: 400,
   }, { timeout: 12000 });
@@ -2248,7 +2248,7 @@ const companionLlm = async ({ system, user }) => {          // extracts "teach m
 const companion = createCompanion({ prisma, llm: companionLlm });
 const intentJudge = createIntentJudge({ llm: async ({ system, user }) => {
   const r = await openai.chat.completions.create({
-    model: process.env.SHERZ_INTENT_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini',
+    model: process.env.SHERZ_INTENT_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-6-luna',
     messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
     response_format: { type: 'json_object' }, temperature: 0, max_tokens: 40,
   }, { timeout: 4000 });
@@ -2273,7 +2273,7 @@ const solutionsService = createSharedSolutions({
   embed: async (text) => (await openai.embeddings.create({ model: process.env.OPENAI_EMBED_MODEL || 'text-embedding-3-small', input: text }, { timeout: 8000 })).data?.[0]?.embedding || null,
   llm: async ({ system, user }) => {
     const r = await openai.chat.completions.create({
-      model: process.env.SHERZ_DISTILL_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-4o-mini',
+      model: process.env.SHERZ_DISTILL_MODEL || process.env.SHERZ_FAST_MODEL || 'gpt-6-luna',
       messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
       response_format: { type: 'json_object' }, temperature: 0, max_tokens: 600,
     }, { timeout: 20000 });

@@ -33,7 +33,7 @@ test('brain: per-user state isolation + no canned replies', () => {
   // Project → Work/Engineering mode
   assert.ok(r.work.hasBlock && r.work.hasGoal, 'work mode block carries the project name + goal');
   assert.ok(r.work.noFriendOverlay && r.work.keepsPersona, 'work mode drops the friend overlay but keeps the core persona');
-  assert.equal(r.work.model, 'gpt-4.1', 'work mode uses the work model (even for a bare greeting)');
+  assert.equal(r.work.model, 'gpt-6-luna', 'work mode uses the work model (even for a bare greeting)');
   assert.equal(r.work.timeout, 60000, 'work mode gets a long LLM timeout');
   assert.equal(r.work.friendHasBlock, false, 'the companion thread never gets the work block');
   assert.equal(r.work.friendTimeout, 18000, 'companion timeout unchanged');

@@ -19,7 +19,7 @@ export const STYLE_DIRECTIVES = {
 // legacy rows used "engineering"; kept dependency-free so the brain can load without lib/
 const normalizeStyle = (s) => (s === 'engineering' ? 'technical' : Object.prototype.hasOwnProperty.call(STYLE_DIRECTIVES, s) ? s : 'general');
 
-export const WORK_MODEL_DEFAULT = 'gpt-4.1';
+export const WORK_MODEL_DEFAULT = 'gpt-6-luna';
 export const WORK_TIMEOUT_MS = 60000;
 export const WORK_CONTEXT = { maxMessages: 30, maxChars: 24000 }; // projects need a longer working memory
 

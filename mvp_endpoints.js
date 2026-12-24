@@ -570,7 +570,7 @@ export default function registerMvpEndpoints(app, prisma) {
 
       for (let hop = 0; hop < maxToolHops; hop++) {
         const completion = await openai.chat.completions.create({
-          model: process.env.SHERZ_BRAIN_MODEL || 'gpt-4.1-mini',
+          model: process.env.SHERZ_BRAIN_MODEL || 'gpt-6-luna',
           messages,
           tools,
           tool_choice: 'auto',

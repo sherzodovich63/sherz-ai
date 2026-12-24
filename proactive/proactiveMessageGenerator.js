@@ -65,7 +65,7 @@ export async function generateProactiveMessage({ signals, decision }) {
   const user = buildUserPrompt({ signals, decision });
 
   const r = await openai.chat.completions.create({
-    model: process.env.SHERZ_BRAIN_MODEL || 'gpt-4.1-mini',
+    model: process.env.SHERZ_BRAIN_MODEL || 'gpt-6-luna',
     messages: [
       { role: 'system', content: system },
       { role: 'user', content: user },
