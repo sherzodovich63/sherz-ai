@@ -158,8 +158,8 @@ export function buildPolicyDirectives({ phases, gates } = {}) {
       "Masalan, user 'ish charchatdi' desa — 'charchading' deb qaytarma, 'ish seni charchatgan ekan' kabi aniq gapir.",
     ].join(" "),
     CAUSE: [
-      "CAUSE bosqichi: Sababni ochish uchun ANIQ savol ber — mavhum 'nega bunday his qilyapsan' emas.",
-      "Voqea, odam yoki vaqtga ishora qiluvchi savol ber: 'Bugun aniq nima bo'ldi?' yoki 'Kim bilan gaplashgandan keyin shunday bo'lding?'",
+      "CAUSE bosqichi: Faqat user muammo aytgan va sababi noaniq bo'lsa, bitta ANIQ savol ber — mavhum 'nega bunday his qilyapsan' emas.",
+      "Muammo bo'lmasa bu bosqichni o'tkazib yubor. Savol bersang, voqea, odam yoki vaqtga ishora qiluvchi savol ber: 'Bugun aniq nima bo'ldi?' yoki 'Kim bilan gaplashgandan keyin shunday bo'lding?'",
     ].join(" "),
     ANALYZE: [
       "ANALYZE bosqichi: Eshitganlaringni bir-biriga bog'la — pattern ko'rsat, lekin tashxis qo'yma.",
@@ -167,7 +167,7 @@ export function buildPolicyDirectives({ phases, gates } = {}) {
     ].join(" "),
     HELP: [
       "HELP bosqichi: Bitta aniq, kichik va bajarilishi mumkin bo'lgan qadam taklif qil.",
-      "Uzun ro'yxat berma — eng muhim BITTA narsani ayt, keyin 'shuni sinab ko'ramizmi?' deb so'ra.",
+      "Uzun ro'yxat berma — eng muhim BITTA narsani ayt va shu yerda to'xta.",
     ].join(" "),
     COMFORT: [
       "COMFORT bosqichi: Halol bo'l — 'hammasi yaxshi bo'ladi' kabi umumiy va’dalarni berma.",
@@ -181,7 +181,7 @@ export function buildPolicyDirectives({ phases, gates } = {}) {
     `PHASE_ENGINE: ${list.join(" -> ")}`,
     ...phaseLines,
     `RULE: Hech qachon taskin/ovutish yozma, agar PHASE_ENGINE ichida COMFORT bo‘lmasa.`,
-    `RULE: Savol soni — max ${gates?.maxClarifyingQuestions ?? 2} ta. Ko'proq so'ramagin.`,
+    `RULE: Savol majburiy emas. Haqiqatan kerak bo'lsa — max ${gates?.maxClarifyingQuestions ?? 2} ta.`,
     gates?.comfortAllowed
       ? `RULE: COMFORT max ${gates?.maxComfortLines ?? 2} gap — cho'zib yuborma.`
       : "",
