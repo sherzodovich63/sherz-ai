@@ -2937,7 +2937,50 @@ html.platform-ios body {
       feed.scrollTop = feed.scrollHeight;
       return el;
     }
+    // Desktop app: the helper is built in. The folder is chosen in the system's own window (the page cannot name one); then the usual one-time code links it to this account.
+    let deskCard = null, deskMsg = '';
+    const deskErr = (r) => ({ home: 'That folder is too big to share. Choose one folder inside it.', system: 'That folder holds system files or keys. Choose another one.' })[r && r.error] || ('Could not connect: ' + String((r && r.error) || 'unknown error'));
+    async function deskHelperRender(H){
+      const s = await H.helperState(); if (!s || !deskCard) return;
+      let mine = true;
+      if (s.connected){ const r = await fetchWithAuth(apiUrl('/api/helper/status')).then((x)=>x.ok ? x.json() : null).catch(()=>null); if (r) mine = (r.devices || []).some((d)=>d.id === s.deviceId); }
+      const on = s.connected && mine, btn = (a, label, cls) => `<button class="plan-btn ${cls || ''}" data-dh="${a}">${label}</button>`;
+      const chip = !on ? '' : s.paused ? '<span class="plan-chip risk-medium">Paused</span>' : s.online ? '<span class="plan-chip risk-low">Online</span>' : '<span class="plan-chip">Connecting…</span>';
+      deskCard.innerHTML = `<div class="plan-head"><span class="plan-title">Files on this computer</span>${chip}</div>
+        ${on ? `<div class="plan-note"><code>${esc(s.folder)}</code></div>` : ''}
+        ${s.connected && !mine ? '<div class="plan-note">This computer is linked to another SHERZ account. Choose a folder to link it to yours.</div>' : ''}
+        <div class="plan-note">${on ? 'SHERZ can only work inside this folder. Old copies of deleted or replaced files are kept in its .sherz-trash folder.' : 'Choose one folder SHERZ may work with. It cannot open anything outside it, and it asks for your approval first.'}</div>
+        ${deskMsg ? `<div class="plan-err">${esc(deskMsg)}</div>` : ''}
+        <div class="plan-meta">${on ? btn(s.paused ? 'resume' : 'pause', s.paused ? 'Resume' : 'Pause') + btn('choose', 'Change folder') + btn('off', 'Disconnect', 'danger') : btn('choose', 'Choose folder')}</div>`;
+    }
+    async function deskHelperAct(H, act){
+      deskMsg = '';
+      if (act === 'pause' || act === 'resume') await H.helperPause(act === 'pause');
+      const old = await H.helperState(), forget = (id) => id && fetchWithAuth(apiUrl('/api/helper/devices/' + encodeURIComponent(id)), { method:'DELETE' }).catch(()=>{});
+      if (act === 'off'){ await H.helperDisconnect(); await forget(old && old.deviceId); }
+      if (act === 'choose'){
+        const f = await H.helperChoose();
+        if (f && f.ok){
+          const c = await fetchWithAuth(apiUrl('/api/helper/pair-code'), { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }).then((x)=>x.json()).catch(()=>null);
+          const r = c && c.code ? await H.helperPair(c.code) : { ok:false, error: (c && c.error) || 'no answer from the server' };
+          if (r && r.ok) await forget(old && old.deviceId); else deskMsg = deskErr(r);
+        } else if (f && !f.canceled) deskMsg = deskErr(f);
+      }
+      await deskHelperRender(H);
+    }
+    function deskHelperCommand(H){ if (deskCard) deskCard.remove(); deskMsg = ''; deskCard = helperBubble(''); return deskHelperRender(H).then(()=>{ feed.scrollTop = feed.scrollHeight; }); }
+    { const H = window.SherzNativeHost;
+      if (H && H.helperState){
+        H.onOpenHelper(()=>deskHelperCommand(H));
+        H.onHelperChanged(()=>{ if (deskCard && deskCard.isConnected && !deskCard.dataset.busy) deskHelperRender(H); });
+        document.addEventListener('click', async (e)=>{
+          const b = e.target.closest && e.target.closest('[data-dh]'); if (!b || !deskCard || !deskCard.contains(b) || deskCard.dataset.busy) return;
+          deskCard.dataset.busy = '1'; deskCard.querySelectorAll('button').forEach((x)=>{ x.disabled = true; });
+          try { await deskHelperAct(H, b.dataset.dh); } finally { delete deskCard.dataset.busy; await deskHelperRender(H); }
+        });
+      } }
     async function helperCommand(){
+      const H = window.SherzNativeHost; if (H && H.helperState && await H.helperState()) return deskHelperCommand(H);
       const st = await fetchWithAuth(apiUrl('/api/helper/status')).then(async (r)=>({ ok:r.ok, j: await r.json().catch(()=>({})) })).catch(()=>({ ok:false, j:{} }));
       const d = st.ok ? (st.j.devices || []).find((x)=>x.online) : null;
       if (d){

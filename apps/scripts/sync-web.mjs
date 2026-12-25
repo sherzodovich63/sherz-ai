@@ -40,6 +40,7 @@ export function syncWeb({ api, push, dev = false, src = SRC } = {}) {
   copyDir(src, OUT);
   const idx = path.join(OUT, 'index.html');
   fs.writeFileSync(idx, injectConfig(fs.readFileSync(idx, 'utf8'), { api, push, dev }));
+  fs.writeFileSync(path.join(OUT, 'sherz-app.json'), JSON.stringify({ api: String(api || DEFAULT_API).replace(/\/+$/, '') }));      // read by the desktop shell
   const warn = [];
   const html = fs.readFileSync(idx, 'utf8');
   const kb = Math.round(Buffer.byteLength(html) / 1024);

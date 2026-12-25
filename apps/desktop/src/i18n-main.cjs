@@ -13,6 +13,16 @@ const T = {
   updLater: { en: 'Later', uz: 'Keyinroq', ru: 'Позже' },
   updNone:  { en: 'You have the latest version ({0}).', uz: 'Sizda eng so‘nggi versiya ({0}).', ru: 'У вас последняя версия ({0}).' },
   updFail:  { en: 'Could not check for updates right now.', uz: 'Hozir yangilanishni tekshirib bo‘lmadi.', ru: 'Сейчас не удалось проверить обновления.' },
+  hOff:     { en: 'Let SHERZ use a folder…', uz: 'SHERZ ga papka ochish…', ru: 'Открыть SHERZ доступ к папке…' },
+  hOn:      { en: 'Folder: {0} · connected', uz: 'Papka: {0} · ulangan', ru: 'Папка: {0} · подключена' },
+  hWait:    { en: 'Folder: {0} · connecting…', uz: 'Papka: {0} · ulanmoqda…', ru: 'Папка: {0} · подключение…' },
+  hPaused:  { en: 'Folder: {0} · paused', uz: 'Papka: {0} · to‘xtatilgan', ru: 'Папка: {0} · на паузе' },
+  hPause:   { en: 'Pause file access', uz: 'Fayllarga kirishni to‘xtatib turish', ru: 'Приостановить доступ к файлам' },
+  hFolder:  { en: 'Open the folder', uz: 'Papkani ochish', ru: 'Открыть папку' },
+  hLog:     { en: 'Show file activity', uz: 'Fayl amallarini ko‘rish', ru: 'Показать действия с файлами' },
+  hStop:    { en: 'Disconnect the folder', uz: 'Papkani uzish', ru: 'Отключить папку' },
+  hPick:    { en: 'Choose the one folder SHERZ may use', uz: 'SHERZ ishlatadigan bitta papkani tanlang', ru: 'Выберите одну папку для SHERZ' },
+  hUse:     { en: 'Use this folder', uz: 'Shu papkani tanlash', ru: 'Выбрать эту папку' },
   tip:      { en: 'SHERZ', uz: 'SHERZ', ru: 'SHERZ' },
 };
 function pick(lang) { const l = String(lang || '').toLowerCase().slice(0, 2); return l === 'uz' || l === 'ru' ? l : 'en'; }

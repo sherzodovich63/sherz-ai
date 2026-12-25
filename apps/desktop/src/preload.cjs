@@ -13,5 +13,12 @@ contextBridge.exposeInMainWorld('SherzNativeHost', {
   onDeepLink: (cb) => once('native:deep-link', cb),       // sherz://auth?token=…  (back from the browser after Google sign-in)
   onFocusComposer: (cb) => once('native:focus-composer', cb),   // the global hotkey was pressed
   onDownloaded: (cb) => once('native:downloaded', cb),
+  helperState: () => ipcRenderer.invoke('native:helper-state'),                // file helper: { connected, online, paused, folder, deviceId }
+  helperChoose: () => ipcRenderer.invoke('native:helper-choose'),              // opens the system's folder window; the page cannot name a folder
+  helperPair: (code) => ipcRenderer.invoke('native:helper-pair', String(code || '')),
+  helperPause: (on) => ipcRenderer.invoke('native:helper-pause', on === true),
+  helperDisconnect: () => ipcRenderer.invoke('native:helper-disconnect'),
+  onHelperChanged: (cb) => once('native:helper-changed', cb),
+  onOpenHelper: (cb) => once('native:open-helper', cb),                        // chosen in the tray menu
   ready: () => ipcRenderer.send('native:ready'),          // the page is up: deliver anything that arrived early
 });

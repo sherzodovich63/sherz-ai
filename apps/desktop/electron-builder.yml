@@ -3,11 +3,12 @@ appId: ai.sherz.app
 productName: SHERZ
 copyright: SHERZ AI
 directories: { output: dist, buildResources: build }
-files: [ "src/**/*", "package.json" ]
+files: [ "src/**/*", "package.json", "!**/*.bak-*" ]
 beforePack: scripts/check-pack.cjs                 # stops the build if private files would be packed
 afterPack: scripts/check-pack.cjs
 extraResources:
   - { from: "../www", to: "www" }          # the web app (made by `npm run sync`)
+  - { from: "../../helper", to: "helper", filter: [ "fsTools.mjs" ] }     # the rules for working with the shared folder
 protocols: [ { name: SHERZ, schemes: [ sherz ] } ]    # sherz://  → used to come back from Google sign-in
 win:
   target: [ { target: nsis, arch: [ x64 ] } ]

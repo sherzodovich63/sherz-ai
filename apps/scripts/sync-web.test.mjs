@@ -43,7 +43,8 @@ test('the apps talk to the live site, and patch backups stay out of the bundle',
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-'));
   for (const f of ['index.html', 'index.html.bak-old', 'app.js', 'app.js.orig']) fs.writeFileSync(path.join(tmp, f), '<!doctype html><html><head></head></html>');
   syncWeb({ src: tmp });
-  assert.deepEqual(fs.readdirSync(OUT).sort(), ['app.js', 'index.html']);
+  assert.deepEqual(fs.readdirSync(OUT).sort(), ['app.js', 'index.html', 'sherz-app.json']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(OUT, 'sherz-app.json'), 'utf8')), { api: DEFAULT_API });
   fs.rmSync(OUT, { recursive: true, force: true });
 });
 

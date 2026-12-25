@@ -2,11 +2,12 @@
 // SHERZ desktop shell (Electron). It shows the SAME web app as the website, from the bundled folder `www`, under its own origin app://sherz.
 // Adds: tray / menu-bar icon, a global hotkey that opens SHERZ from anywhere, system notifications, downloads straight to the Downloads
 // folder, single instance, sherz:// links (Google sign-in comes back this way), start-with-computer, and auto-update when a release feed is configured.
-const { app, BrowserWindow, Tray, Menu, Notification, dialog, globalShortcut, ipcMain, nativeImage, protocol, net, session, shell, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, globalShortcut, ipcMain, nativeImage, protocol, net, safeStorage, session, shell, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { t, pick } = require('./i18n-main.cjs');
+const { createHelper } = require('./helper.cjs');
 
 const SCHEME = 'app', HOST = 'sherz', ORIGIN = `${SCHEME}://${HOST}`;
 const DEV_URL = process.env.SHERZ_DEV_URL || '';                       // e.g. http://localhost:3000 to run the shell against the dev server
@@ -107,6 +108,43 @@ function toggleWindow() { if (win && win.isVisible() && win.isFocused()) win.hid
 function focusComposer() { if (win && rendererReady) win.webContents.send('native:focus-composer'); else if (win) win.webContents.once('did-finish-load', () => win && win.webContents.send('native:focus-composer')); }
 function openExternal(url) { try { const u = new URL(url); if (u.protocol === 'https:' || u.protocol === 'http:' || u.protocol === 'mailto:') shell.openExternal(u.toString()); } catch {} }
 
+// ───────── file helper: one folder, chosen here, used only for plans approved in the chat (see helper.cjs) ─────────
+let helper = null;
+const toolsPath = () => (app.isPackaged ? path.join(process.resourcesPath, 'helper', 'fsTools.mjs') : path.resolve(__dirname, '../../../helper/fsTools.mjs'));
+function backendUrl() {                                                          // the server this app was built for; never taken from the page
+  try { const u = new URL(DEV_URL || JSON.parse(fs.readFileSync(path.join(WWW, 'sherz-app.json'), 'utf8')).api); return u.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(u.hostname) ? u.origin : null; } catch { return null; }
+}
+function setupHelper() {
+  const server = backendUrl(); if (!server) { console.warn('[helper] off: no server address in the app'); return; }
+  helper = createHelper({
+    dir: app.getPath('userData'), server, toolsPath: toolsPath(), fetch: (u, o) => net.fetch(u, o),
+    seal: async (s) => { if (!(await safeStorage.isAsyncEncryptionAvailable())) throw new Error('this computer cannot encrypt it'); return (await safeStorage.encryptStringAsync(s)).toString('base64'); },
+    open: async (s) => (await safeStorage.decryptStringAsync(Buffer.from(String(s), 'base64'))).result,
+    onChange: (s) => { refreshTray(); if (win && !win.isDestroyed()) win.webContents.send('native:helper-changed', s); },
+  });
+  helper.init().catch((e) => console.warn('[helper]', e.message));
+}
+async function chooseHelperFolder() {
+  if (!helper) return { ok: false, error: 'not available' };
+  const r = await dialog.showOpenDialog(win, { title: t('hPick', lang), buttonLabel: t('hUse', lang), defaultPath: app.getPath('documents'), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+  return helper.pick(r.filePaths[0]);
+}
+function openHelperCard() { showWindow(); if (rendererReady) win.webContents.send('native:open-helper'); }
+function helperMenu() {
+  if (!helper) return [];
+  const s = helper.state();
+  if (!s.connected) return [{ label: t('hOff', lang), click: openHelperCard }, { type: 'separator' }];
+  return [
+    { label: t(s.paused ? 'hPaused' : s.online ? 'hOn' : 'hWait', lang, path.basename(s.folder)), click: openHelperCard },
+    { label: t('hPause', lang), type: 'checkbox', checked: s.paused, click: (i) => helper.setPaused(i.checked) },
+    { label: t('hFolder', lang), click: () => shell.openPath(s.folder) },
+    ...(fs.existsSync(helper.logFile) ? [{ label: t('hLog', lang), click: () => shell.openPath(helper.logFile) }] : []),
+    { label: t('hStop', lang), click: () => helper.disconnect() },
+    { type: 'separator' },
+  ];
+}
+
 // ───────── tray / menu bar ─────────
 function trayImage() {
   const p = path.join(__dirname, '../build', process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png');
@@ -120,6 +158,7 @@ function buildTrayMenu() {
     { label: t('open', lang), click: showWindow },
     { label: t('hotkey', lang, hotkeyOk ? settings.hotkey.replace('CommandOrControl', process.platform === 'darwin' ? '⌘' : 'Ctrl') : '—'), enabled: false },
     { type: 'separator' },
+    ...helperMenu(),
     { label: t('tray', lang), type: 'checkbox', checked: !!settings.closeToTray, click: (i) => { settings.closeToTray = i.checked; saveSettings(); } },
     { label: t('login', lang), type: 'checkbox', checked: !!settings.launchAtLogin, click: (i) => setLaunchAtLogin(i.checked) },
     { type: 'separator' },
@@ -200,6 +239,11 @@ function setupIpc() {
     saveSettings(); refreshTray();
     return { hotkey: settings.hotkey, hotkeyActive: hotkeyOk, closeToTray: settings.closeToTray, launchAtLogin: settings.launchAtLogin };
   });
+  ipcMain.handle('native:helper-state', (e) => (trusted(e) && helper ? helper.state() : null));
+  ipcMain.handle('native:helper-choose', (e) => (trusted(e) ? chooseHelperFolder() : null));
+  ipcMain.handle('native:helper-pair', (e, code) => (trusted(e) && helper ? helper.pair(code) : null));
+  ipcMain.handle('native:helper-pause', (e, on) => (trusted(e) && helper ? helper.setPaused(on === true) : null));
+  ipcMain.handle('native:helper-disconnect', (e) => (trusted(e) && helper ? helper.disconnect() : null));
   ipcMain.on('native:ready', (e) => {
     if (!trusted(e)) return; rendererReady = true;
     const l = pendingLinks.splice(0); l.forEach((u) => win && win.webContents.send('native:deep-link', u));
@@ -233,13 +277,13 @@ app.whenReady().then(() => {
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
-  createWindow(); createTray(); registerHotkey();
+  createWindow(); createTray(); registerHotkey(); setupHelper();
   const first = linkFrom(process.argv); if (first) deliverLink(first);
   if (settings.launchAtLogin) setLaunchAtLogin(true);
   setupUpdates();
   if (TEST) global.__sherz = { get win() { return win; }, deliverLink, focusComposer, toggleWindow, get settings() { return settings; }, get hotkeyOk() { return hotkeyOk; }, get hasTray() { return !!tray; } };
 });
 app.on('activate', showWindow);                                                  // macOS dock click
-app.on('before-quit', () => { quitting = true; });
+app.on('before-quit', () => { quitting = true; if (helper) helper.stop(); });
 app.on('will-quit', () => globalShortcut.unregisterAll());
 app.on('window-all-closed', () => { if (process.platform !== 'darwin' && (!tray || !settings.closeToTray)) app.quit(); });
