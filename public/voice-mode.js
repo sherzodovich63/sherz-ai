@@ -25,7 +25,7 @@
   // Default 15 s; the person can change it: localStorage 'sherz.wake.idle' (seconds, 8–60) or SherzVoice.idleSeconds = 20
   const IDLE_DEFAULT_S = 15, IDLE_KEY = 'sherz.wake.idle';
   const idleMs = () => { let v = IDLE_DEFAULT_S; try { const n = parseInt(localStorage.getItem(IDLE_KEY), 10); if (n >= 8 && n <= 60) v = n; } catch (e) { /* default */ } return v * 1000; };
-  const PENDING_MAX = 75;         // audio kept (3 s) while the socket is still connecting
+  const PENDING_MAX = 200;        // audio kept (8 s) while the socket is still connecting
 
   const B = () => window.__sherzVoiceBridge;
   const t = (s, a) => { const r = (window.SherzI18n && typeof window.SherzI18n.t === 'function') ? window.SherzI18n.t(s, a) : s; return r === s && LOCAL[s] ? ((LOCAL[s][String((window.SherzI18n && window.SherzI18n.lang) || document.documentElement.lang || 'en').slice(0, 2)]) || s) : r; };
@@ -266,8 +266,10 @@
   }
 
   async function connect() {
-    setStatus('connecting');
+    // what is said while connecting is kept and sent (S.pending), so with the microphone on this already IS listening; "Connecting…" shows only if it takes long
+    setStatus(S.micOn && !S.attempts ? (S.muted ? 'muted' : 'listening') : 'connecting');
     const ws = new WebSocket(wsUrl());
+    setTimeout(() => { if (S.active && !S.ready && S.ws === ws) setStatus('connecting'); }, 3000);
     ws.binaryType = 'arraybuffer';
     S.ws = ws; S.ready = false;
     ws.onopen = async () => {
@@ -299,7 +301,7 @@
   };
   function onJson(m) {
     switch (m.type) {
-      case 'ready': S.ready = true; S.attempts = 0; flushPending(); if (S.player) S.player.stop(); setStatus(S.muted ? 'muted' : 'listening'); if (S.muted) S.ws.send(JSON.stringify({ type: 'mute', on: true })); break;
+      case 'ready': S.ready = true; S.attempts = 0; flushPending(); if (S.player) S.player.stop(); setStatus(S.muted ? 'muted' : S.micOn ? 'listening' : 'connecting'); if (S.muted) S.ws.send(JSON.stringify({ type: 'mute', on: true })); break;
       case 'state':
         if (S.muted) break;
         if (m.state === 'speaking' && S.replyDone) break;                 // a late state after a talk-over: stay listening
@@ -406,6 +408,7 @@
     try { if (window.__ttsStop) window.__ttsStop(); if (window.stopListening) window.stopListening(); if (window.__voiceReset) window.__voiceReset(); } catch (e) { /* other audio features are optional */ }
     S.byWake = byWake; S.pending = []; S.adopted = null; S.lastActivity = performance.now(); S.mood = 'calm';
     show(true); setStatus('connecting'); paintMute();
+    S.micOn = false; connect();                                                 // the server connection opens while the microphone does
     try {
       // hands-free armed: the microphone is already open — take it over (with the last 1.6 s of sound) instead of opening a new one
       const a = window.SherzWake && window.SherzWake.attachSession ? window.SherzWake.attachSession(onFrame) : null;
@@ -416,22 +419,26 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         S.ctx = new AC({ latencyHint: 'interactive' });
         await unlockAudio(S.ctx);
-        S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
+        if (!S.active) { stream.getTracks().forEach((tr) => tr.stop()); return; }   // closed before the microphone was ready
+        S.stream = stream;
         await S.ctx.audioWorklet.addModule(new URL('voice-worklet.js', BASE).href);
         S.src = S.ctx.createMediaStreamSource(S.stream);
         S.node = new AudioWorkletNode(S.ctx, 'sherz-capture', { numberOfInputs: 1, numberOfOutputs: 0 });
         S.node.port.onmessage = onFrame;
         S.src.connect(S.node);
       }
+      if (!S.active) return;
       S.player = createPlayer(S.ctx); wirePlayer();
+      S.micOn = true; if (S.ready || !S.attempts) setStatus(S.muted ? 'muted' : 'listening');
       if (byWake) chime();
     } catch (e) {
+      if (!S.active) return;
       console.warn('[voice] start failed:', e && e.name, e && e.message);
       const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NotFoundError');
       fail(denied ? t('Microphone access was denied.') : t('Voice isn’t available right now.'));
       return;
     }
-    await connect();
     S.pingTimer = setInterval(() => { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: 'ping' })); }, 20000);
     S.clock = setInterval(tickClock, 1000); tickClock();
     S.quiet = setInterval(checkQuiet, 1000);

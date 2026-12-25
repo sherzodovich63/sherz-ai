@@ -58,7 +58,7 @@ function loadElevenLabsConfig() {
 const EL_BASE   = () => (process.env.ELEVENLABS_BASE_URL || 'https://api.elevenlabs.io').replace(/\/+$/, '');
 const OAI_BASE  = () => (process.env.OPENAI_BASE_URL     || 'https://api.openai.com').replace(/\/+$/, '');
 function forceBackup() { return process.env.TTS_FORCE_BACKUP === '1'; }
-const EL_TIMEOUT_MS = () => Number(process.env.ELEVENLABS_TIMEOUT_MS || 6000);   // no answer from ElevenLabs within this → fall back
+const EL_TIMEOUT_MS = () => Number(process.env.ELEVENLABS_TIMEOUT_MS || 4000);   // no answer from ElevenLabs within this → fall back
 
 function loadOpenAITTSConfig() {
   const key = process.env.OPENAI_API_KEY;
@@ -69,7 +69,7 @@ function loadOpenAITTSConfig() {
   return {
     apiKey: key.trim(),
     model:  process.env.OPENAI_TTS_MODEL  || 'tts-1',
-    voice:  process.env.OPENAI_TTS_VOICE  || 'alloy',
+    voice:  process.env.OPENAI_TTS_VOICE  || 'nova',      // female, like the main voice: the backup must not sound like another person
     format: process.env.OPENAI_TTS_FORMAT || 'mp3',
   };
 }
@@ -307,6 +307,19 @@ async function callElevenLabs(text, opts = {}) {
   return response; // node-fetch Response — body is a readable stream
 }
 
+// One voice: a short problem (busy, 5xx, network, no answer in time) is tried again in the SAME voice before another voice may speak.
+async function callElevenLabsSteady(text, opts) {
+  for (let n = 1; ; n++) {
+    try { return await callElevenLabs(text, opts); }
+    catch (e) {
+      const m = String(e?.message || ''), late = m.includes('timeout');
+      if (!(late || /network error|ElevenLabs (429|5\d\d)\b/.test(m)) || n >= (late ? 2 : 3)) throw e;
+      console.warn(`[tts] ElevenLabs try ${n} failed (${m.slice(0, 160)}) — trying the same voice again`);
+      await new Promise((r) => setTimeout(r, late ? 0 : 300 * n));
+    }
+  }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════════
 // PROVIDER: OPENAI TTS
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -368,13 +381,13 @@ async function ttsWithFallback(text, opts = {}, { stream = false } = {}) {
       if (probe) _elProbing = true;
       try {
         let elResponse;
-        try { elResponse = await callElevenLabs(text, opts); }
+        try { elResponse = await callElevenLabsSteady(text, opts); }
         catch (voiceErr) {
           // a person's cloned voice can be gone / rejected (400, 404, 422): retry once with the default voice — and do NOT pause ElevenLabs for everybody because of one person's voice
           if (opts.voiceId && /ElevenLabs (400|404|422)\b/.test(String(voiceErr?.message || ''))) {
             console.warn('[tts] custom voice rejected by ElevenLabs — using the default voice');
             const { voiceId: _custom, ...plain } = opts;
-            elResponse = await callElevenLabs(text, plain);
+            elResponse = await callElevenLabsSteady(text, plain);
           } else throw voiceErr;
         }
         elReset();
