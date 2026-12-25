@@ -20,5 +20,6 @@ contextBridge.exposeInMainWorld('SherzNativeHost', {
   helperDisconnect: () => ipcRenderer.invoke('native:helper-disconnect'),
   onHelperChanged: (cb) => once('native:helper-changed', cb),
   onOpenHelper: (cb) => once('native:open-helper', cb),                        // chosen in the tray menu
+  screenLook: () => ipcRenderer.invoke('native:screen-look'),                  // opens the app's own window picker; gives back only the one picture the person chose
   ready: () => ipcRenderer.send('native:ready'),          // the page is up: deliver anything that arrived early
 });

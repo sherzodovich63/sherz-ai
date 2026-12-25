@@ -1898,6 +1898,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
       ...history,
       { role: 'user', content: clean || (image ? (image.meta && image.meta.kind === 'video' ? VIDEO_ONLY_PROMPT : IMAGE_ONLY_PROMPT) : clean) },
     ];
+    if (expertMode && isScreenPicture(image)) messages[messages.length - 1].content = mediaContextFor(image) + '\n\n' + messages[messages.length - 1].content;      // (normal chat adds this line itself)
 
     if (guestReady) await guestReady;   // week2: the user row must exist before anything below writes for this person
     if (image && image.meta && image.meta.song && asksAboutVideoSound(clean)) {   // audio-id: the browser sent a clip and the music was recognised
@@ -1910,7 +1911,8 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     }
     // Web lookup: does nothing unless the message asks for one (google / search / find / qidir / найди …). Never throws; never identifies a person from a face.
     let webContext = null;
-    try { webContext = await withFallbackTimeout(runWebLookup({ userId, text: clean, image, history, openai }), 15000, null); } catch (webErr) { console.warn('[web] lookup skipped:', webErr?.message || webErr); }
+    try { if (!isScreenPicture(image)) webContext = await withFallbackTimeout(runWebLookup({ userId, text: clean, image, history, openai }), 15000, null); }   // a picture of the person's screen never goes to a search service and is not remembered for later
+    catch (webErr) { console.warn('[web] lookup skipped:', webErr?.message || webErr); }
     // ✅ NEW: Expert Mode branches to runExpertTurn() here — everything
     // above (history load) and below (persistence, ActivitySignal, memory
     // compaction) stays identical for both paths; only which function
@@ -2178,7 +2180,7 @@ app.post('/api/messages/delete', async (req, res) => {
   }
 });
 
-import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT } from './lib/chatImage.js';
+import { chatImageMiddleware, normalizeImage, chatImageNote, IMAGE_ONLY_PROMPT, VIDEO_ONLY_PROMPT, isScreenPicture, mediaContextFor } from './lib/chatImage.js';
 import { runWebLookup, tmpImageHandler, wantsWebLookup, directAnswerFromWeb, looksUnsure, isFactQuestion } from './lib/webLookup.js';   // web search for chat turns (only when the message asks for a lookup) // ✅ picture + text turns
 import { prismaOptions, startWarmup } from './lib/db/warm.js';
 import { sysMsg, guessLang } from './lib/sysMsg.js';

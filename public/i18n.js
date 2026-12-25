@@ -50,6 +50,13 @@
     ['Every time SHERZ hears its name, the counter goes up. If it misses often, record again.', 'SHERZ ismini eshitgan sari hisob oshadi. Ko‘p o‘tkazib yuborsa, qayta yozing.', 'Каждый раз, когда SHERZ слышит своё имя, счётчик растёт. Если часто пропускает, запишите снова.'],
     ['Heard: {0}', 'Eshitildi: {0}', 'Услышал: {0}'],
     ['The wake word detector could not start. Restart SHERZ.', 'Chaqiruv so‘zi detektori ishga tushmadi. SHERZ’ni qayta oching.', 'Не удалось запустить распознавание имени. Перезапустите SHERZ.'],
+    // — look at my screen —
+    ['Looking at windows is switched off in the SHERZ tray menu.', 'Oynalarga qarash SHERZ trey menyusida o‘chirilgan.', 'Просмотр окон выключен в меню SHERZ в трее.'],
+    ['There is no window to show. Open one and try again.', 'Ko‘rsatadigan oyna yo‘q. Birorta oynani ochib, qayta urinib ko‘ring.', 'Нет окон для показа. Откройте окно и попробуйте снова.'],
+    ['That window was closed. Try again.', 'Bu oyna yopilgan. Qayta urinib ko‘ring.', 'Это окно закрыто. Попробуйте снова.'],
+    ['That window looks private, so SHERZ did not look at it.', 'Bu oyna maxfiy ko‘rinadi, shuning uchun SHERZ unga qaramadi.', 'Это окно похоже на личное, поэтому SHERZ не стал на него смотреть.'],
+    ['The picture could not be taken. Try again.', 'Suratga olib bo‘lmadi. Qayta urinib ko‘ring.', 'Не удалось сделать снимок. Попробуйте снова.'],
+    ['SHERZ can look at a window only in the desktop app.', 'SHERZ oynaga faqat kompyuter ilovasida qaray oladi.', 'SHERZ может смотреть на окно только в приложении для компьютера.'],
     // — voice messages —
     ['Voice message: hold to record, or tap', 'Ovozli xabar: bosib turing yoki bir marta bosing', 'Голосовое сообщение: удерживайте или нажмите'],
     ['Slide to cancel', 'Bekor qilish uchun suring', 'Смахните для отмены'],

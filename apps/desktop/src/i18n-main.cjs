@@ -23,6 +23,13 @@ const T = {
   hStop:    { en: 'Disconnect the folder', uz: 'Papkani uzish', ru: 'Отключить папку' },
   hPick:    { en: 'Choose the one folder SHERZ may use', uz: 'SHERZ ishlatadigan bitta papkani tanlang', ru: 'Выберите одну папку для SHERZ' },
   hUse:     { en: 'Use this folder', uz: 'Shu papkani tanlash', ru: 'Выбрать эту папку' },
+  sAllow:   { en: 'Let SHERZ look at a window when I ask', uz: 'So‘raganimda SHERZ oynaga qarashi mumkin', ru: 'Разрешить SHERZ смотреть на окно по моей просьбе' },
+  sLog:     { en: 'Show what SHERZ looked at', uz: 'SHERZ nimalarga qaraganini ko‘rish', ru: 'Показать, на что смотрел SHERZ' },
+  sTitle:   { en: 'What may SHERZ look at?', uz: 'SHERZ nimaga qarasin?', ru: 'На что посмотреть SHERZ?' },
+  sText:    { en: 'Click one window. SHERZ takes one picture of it and sends it with your question.', uz: 'Bitta oynani bosing. SHERZ uni bir marta suratga oladi va savolingiz bilan yuboradi.', ru: 'Нажмите на одно окно. SHERZ сделает один снимок и отправит его вместе с вашим вопросом.' },
+  sNo:      { en: 'Cancel', uz: 'Bekor qilish', ru: 'Отмена' },
+  sScreen:  { en: 'Whole screen', uz: 'Butun ekran', ru: 'Весь экран' },
+  sHidden:  { en: 'A private window (password, bank or private browsing) is open, so it and the whole screen are not offered.', uz: 'Maxfiy oyna ochiq (parol, bank yoki maxfiy brauzer), shuning uchun u va butun ekran ko‘rsatilmaydi.', ru: 'Открыто личное окно (пароли, банк или приватный режим), поэтому оно и весь экран не предлагаются.' },
   tip:      { en: 'SHERZ', uz: 'SHERZ', ru: 'SHERZ' },
 };
 function pick(lang) { const l = String(lang || '').toLowerCase().slice(0, 2); return l === 'uz' || l === 'ru' ? l : 'en'; }

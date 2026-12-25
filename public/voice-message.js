@@ -217,7 +217,7 @@
       note.className = 'vmsg-text'; note.textContent = text;
       keepClip(clip);
       if (B().scroll) B().scroll();
-      await B().sendText(text);
+      await B().sendText(text, wrap, note);
     }).catch((e) => console.warn('[voice message]', e && e.message));
   }
 

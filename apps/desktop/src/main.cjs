@@ -2,18 +2,19 @@
 // SHERZ desktop shell (Electron). It shows the SAME web app as the website, from the bundled folder `www`, under its own origin app://sherz.
 // Adds: tray / menu-bar icon, a global hotkey that opens SHERZ from anywhere, system notifications, downloads straight to the Downloads
 // folder, single instance, sherz:// links (Google sign-in comes back this way), start-with-computer, and auto-update when a release feed is configured.
-const { app, BrowserWindow, Tray, Menu, Notification, dialog, globalShortcut, ipcMain, nativeImage, protocol, net, safeStorage, session, shell, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, dialog, globalShortcut, ipcMain, nativeImage, protocol, net, safeStorage, session, shell, screen, desktopCapturer } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const { t, pick } = require('./i18n-main.cjs');
 const { createHelper } = require('./helper.cjs');
+const { createScreen } = require('./screen.cjs');
 
 const SCHEME = 'app', HOST = 'sherz', ORIGIN = `${SCHEME}://${HOST}`;
 const DEV_URL = process.env.SHERZ_DEV_URL || '';                       // e.g. http://localhost:3000 to run the shell against the dev server
 const TEST = process.env.SHERZ_TEST === '1';
 const WWW = app.isPackaged ? path.join(process.resourcesPath, 'www') : path.resolve(__dirname, '../../www');
-const DEFAULTS = { hotkey: 'CommandOrControl+Shift+Space', closeToTray: true, launchAtLogin: false, bounds: null };
+const DEFAULTS = { hotkey: 'CommandOrControl+Shift+Space', closeToTray: true, launchAtLogin: false, screenLook: true, bounds: null };
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
@@ -147,6 +148,41 @@ function helperMenu() {
   ];
 }
 
+// ───────── "look at my screen": one picture of one window, chosen in our own window (see screen.cjs) ─────────
+let look = null, picker = null, pickerData = null, pickerDone = null;
+function openPicker(offered) {
+  return new Promise((resolve) => {
+    showWindow();
+    pickerData = { ...offered, lang: pick(lang), words: { title: t('sTitle', lang), text: t('sText', lang), no: t('sNo', lang), screen: t('sScreen', lang), hidden: t('sHidden', lang) } };
+    picker = new BrowserWindow({ parent: win, modal: true, width: 780, height: 600, minWidth: 420, minHeight: 380, show: false, backgroundColor: '#0e0e15', title: 'SHERZ', autoHideMenuBar: true, minimizable: false, maximizable: false, icon: iconPath(),
+      webPreferences: { preload: path.join(__dirname, 'picker-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+    const mine = picker; let settled = false;
+    pickerDone = (id) => { if (settled) return; settled = true; pickerData = pickerDone = picker = null; if (!mine.isDestroyed()) mine.destroy(); resolve(id); };
+    mine.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); mine.webContents.on('will-navigate', (e) => e.preventDefault());
+    mine.once('ready-to-show', () => { if (!mine.isDestroyed()) mine.show(); }); mine.on('closed', () => { if (pickerDone && !settled) pickerDone(null); });
+    mine.loadFile(path.join(__dirname, 'picker.html'));
+  });
+}
+function setupScreen() {
+  look = createScreen({
+    dir: app.getPath('userData'), enabled: () => !!settings.screenLook, openPicker, getSources: (o) => desktopCapturer.getSources(o),
+    ownIds: () => BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()),
+    hideOwn: async () => { if (!win || !win.isVisible()) return () => {}; win.hide(); await new Promise((r) => setTimeout(r, 450)); return showWindow; },
+  });
+  ipcMain.handle('native:screen-look', async (e) => { if (!trusted(e)) return null; const r = await look.look(); return r.ok ? { ok: true, jpeg: new Uint8Array(r.jpeg) } : r; });
+  ipcMain.handle('picker:list', (e) => (!picker || e.sender !== picker.webContents ? null : pickerData));
+  ipcMain.on('picker:choose', (e, id) => { if (!picker || e.sender !== picker.webContents) return; if (pickerDone) pickerDone(typeof id === 'string' ? id : null); });
+}
+function setScreenLook(on) { settings.screenLook = !!on; saveSettings(); if (!on && pickerDone) pickerDone(null); refreshTray(); }
+function screenMenu() {
+  if (!look) return [];
+  return [
+    { label: t('sAllow', lang), type: 'checkbox', checked: !!settings.screenLook, click: (i) => setScreenLook(i.checked) },
+    ...(fs.existsSync(look.logFile) ? [{ label: t('sLog', lang), click: () => shell.openPath(look.logFile) }] : []),
+    { type: 'separator' },
+  ];
+}
+
 // ───────── tray / menu bar ─────────
 function trayImage() {
   const p = path.join(__dirname, '../build', process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png');
@@ -161,6 +197,7 @@ function buildTrayMenu() {
     { label: t('hotkey', lang, hotkeyOk ? settings.hotkey.replace('CommandOrControl', process.platform === 'darwin' ? '⌘' : 'Ctrl') : '—'), enabled: false },
     { type: 'separator' },
     ...helperMenu(),
+    ...screenMenu(),
     { label: t('tray', lang), type: 'checkbox', checked: !!settings.closeToTray, click: (i) => { settings.closeToTray = i.checked; saveSettings(); } },
     { label: t('login', lang), type: 'checkbox', checked: !!settings.launchAtLogin, click: (i) => setLaunchAtLogin(i.checked) },
     { type: 'separator' },
@@ -279,11 +316,11 @@ app.whenReady().then(() => {
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
-  createWindow(); createTray(); registerHotkey(); setupHelper();
+  createWindow(); createTray(); registerHotkey(); setupHelper(); setupScreen(); refreshTray();
   const first = linkFrom(process.argv); if (first) deliverLink(first);
   if (settings.launchAtLogin) setLaunchAtLogin(true);
   setupUpdates();
-  if (TEST) global.__sherz = { get win() { return win; }, deliverLink, focusComposer, toggleWindow, get settings() { return settings; }, get hotkeyOk() { return hotkeyOk; }, get hasTray() { return !!tray; } };
+  if (TEST) global.__sherz = { get win() { return win; }, deliverLink, focusComposer, toggleWindow, get settings() { return settings; }, get hotkeyOk() { return hotkeyOk; }, get hasTray() { return !!tray; }, get picker() { return picker; }, setScreenLook };
 });
 app.on('activate', showWindow);                                                  // macOS dock click
 app.on('before-quit', () => { quitting = true; if (helper) helper.stop(); });
