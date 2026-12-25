@@ -1409,7 +1409,7 @@ html.platform-ios body {
             <button id="attachBtn" class="icon-btn attach-plus" type="button" title="Attach pictures or a video" aria-label="Attach pictures or a video"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <textarea id="text" class="ta" rows="1" placeholder="Got a problem? We'll solve it together."></textarea>
 
-            <button id="pillMic" class="icon-btn pill-mic" type="button" title="Talk" aria-label="Talk"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+            <button id="pillMic" class="icon-btn pill-mic" type="button" title="Voice message: hold to record, or tap" aria-label="Voice message: hold to record, or tap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
             <button id="send" class="send" type="button" title="Send" aria-label="Send">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M2 21l21-9L2 3v7l15 2-15 2z"/>
@@ -1768,7 +1768,8 @@ html.platform-ios body {
     // ✅ Sign out — forget the account and start a fresh guest.
     window.__signOut = function(){
       clearUserSession();
-      location.reload();
+      const go = () => location.reload();                          // the next person on this device must not find the old voice recordings
+      Promise.race([window.SherzVoiceMessage ? window.SherzVoiceMessage.clear() : null, new Promise((r) => setTimeout(r, 800))]).then(go, go);
     };
 
     // ✅ Sign in with Google — redirect flow (current backend). The page navigates away, so an
@@ -4187,9 +4188,7 @@ html.platform-ios body {
         else if (micBtnReal) micBtnReal.click();
       });
     }
-    { const pm = $('pillMic');                                     // mic inside the open chat bar: same engine as the big mic; turns green while recording
-      if (pm && heroMicBtn){ pm.addEventListener('click', ()=> heroMicBtn.click());
-        new MutationObserver(()=> pm.classList.toggle('listening', heroMicBtn.classList.contains('listening'))).observe(heroMicBtn, { attributes:true, attributeFilter:['class'] }); } }
+    // #pillMic (the microphone inside the bar) records voice messages: public/voice-message.js
     const kbdToggleBtn = $('kbdToggle');
     const composerShellEl = $('composerShell');
     if (kbdToggleBtn && composerShellEl){
@@ -4461,6 +4460,7 @@ html.platform-ios body {
   // Whisper invents YouTube-style captions for silence/noise — never let those reach the chat
   const NOISE_RX = /(subscribe|thanks? for watching|thank you for watching|like and subscribe|see you (in the )?next|amara\.org|subtitles? by|^\s*you\s*[.!]?\s*$|^[\s.…,!?\-♪♫]*$|^\s*[\[(]\s*(music|applause|silence|noise)\s*[\])]\s*$)/i;
   const isNoiseTranscript = (t) => !t || NOISE_RX.test(t);
+  window.__sherzNoiseText = isNoiseTranscript;
 
   // Fires once mediaRecorder.stop() finishes flushing its final chunk —
   // sends the finished blob to the existing /api/stt (Whisper) endpoint
@@ -4881,6 +4881,7 @@ function hideProactiveReturnToast(){
       if (IMG_MARK_RE.test(body)){ body = body.replace(IMG_MARK_RE,''); chip = '<div class="msg-img-chip">' + (/^\u{1F39E}/u.test(text) ? '\u{1F39E}\uFE0F Video' : '\u{1F4F7} Rasm') + '</div>'; }
       wrap._raw = body;
       wrap.innerHTML = `${chip}${body ? renderLiteMd(body) : ''}<span class="time" title="${new Date(ts || Date.now()).toLocaleString()}">${fmtStamp(ts)}</span>`;
+      if (role !== 'ai' && !chip){ wrap.dataset.ts = String(+new Date(ts || Date.now())); if (window.SherzVoiceMessage) window.SherzVoiceMessage.decorate(wrap, body, ts); }
       return wrap;
     }
 
@@ -5117,6 +5118,9 @@ function hideProactiveReturnToast(){
     // ── Voice mode bridge (public/voice-mode.js): the few things the live-voice screen needs from this page ──
     window.__sherzVoiceBridge = {
       apiUrl, authReady, getToken: currentToken,
+      // voice messages (public/voice-message.js): the recognised text goes out as a normal typed message, so the answer is text and the microphone stays off
+      fetch: (u, o) => fetchWithAuth(u, o), userId: () => GUEST_ID, status: (m) => setStatus(m), sendText: (text) => sendToServer(text, 'text'),
+      hint: (s) => (s ? showComposerHint(s) : hideComposerHint()), active: () => { markActivity(); setOrbChatActive(true); }, scroll: () => { feed.scrollTop = feed.scrollHeight; },
       getConvId: () => currentConvId,
       lang: () => (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en'),
       viewing: (id) => (id ? currentConvId === id : !currentConvId),          // is the thread the voice session belongs to the one on screen?
@@ -6377,6 +6381,7 @@ function hideProactiveReturnToast(){
           toast(why, 4200); return;
         }
         histCache.delete(currentConvId);                                                 // deleted on the server → forget the cached copy
+        list.forEach(b => { if (b._voiceKey && window.SherzVoiceMessage) window.SherzVoiceMessage.remove(b._voiceKey); });
         if (!feed.querySelector('.bubble')) introForCurrent();                           // emptied the chat → show the usual starting card
         toast(list.length === 1 ? 'Message deleted' : list.length + ' messages deleted');
       }
@@ -6620,6 +6625,7 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
   <script src="/wake-match.js" defer></script>
   <script src="/wake-word.js" defer></script>
   <script src="/voice-mode.js" defer></script>
+  <script src="/voice-message.js" defer></script>
   <script src="/voice-clone.js" defer></script>
   <script src="/account-security.js" defer></script>
   <script src="/script.js" defer></script>

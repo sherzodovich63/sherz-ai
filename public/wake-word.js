@@ -153,7 +153,7 @@
   function stopDetector() { try { if (W.det) W.det.stop(); } catch (e) { /* ok */ } W.det = null; }
 
   function wake(info) {
-    if (W.state !== 'armed') return;
+    if (W.state !== 'armed' || W.hold) return;
     const now = Date.now();
     if (now - W.lastWakeAt < COOLDOWN_MS) return;
     W.lastWakeAt = now;
@@ -167,12 +167,13 @@
 
   // ───────── public: start / stop ─────────
   async function start() {
-    if (!W.on) return;
+    if (!W.on || W.hold) return;
     if (W.state === 'session') return;
     if (NV && await startNative()) return;
     setState('starting');
     try {
       const ok = await openMic();
+      if (W.hold) { closeMic(); setState('paused'); return; }          // a voice message started meanwhile
       if (!ok || !pickEngine()) { setState('unsupported'); closeMic(); return; }
       if (W.ctx.state === 'suspended') armResume();
       startDetector();
@@ -222,6 +223,13 @@
         if (!W.on) { stop(); return; }
         try { await NV.resume(); setState('armed'); } catch (e) { start(); }
       }, RESUME_HOLD_MS);
+    },
+    // a voice message is being recorded: let go of the microphone and hear no wake word until it is over
+    hold(on) {
+      if (!!W.hold === !!on) return; W.hold = !!on;
+      if (W.native) { if (W.state === 'armed' || W.state === 'paused') { try { Promise.resolve(on ? NV.pause() : NV.resume()).catch(() => {}); } catch (e) { /* ok */ } } return; }
+      if (W.state === 'off' || W.state === 'session') return;
+      if (on) { stopDetector(); closeMic(); setState('paused'); } else if (W.on) start();
     },
     setStandby(v) { set(LS_STANDBY, v in STANDBY ? v : 'always'); lastTouch = Date.now(); emit(); },
     // the person flipped the switch (a tap, so the browser lets the microphone open)

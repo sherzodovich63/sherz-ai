@@ -8,9 +8,8 @@ test('the microphone in the message bar is visible wherever live voice works', (
   assert.match(read('public/index.html'), /id="pillMic"/);
   for (const rule of css.match(/html\.vm-ok[^{}]*\{[^}]*display:\s*none[^}]*\}/g) || []) assert.ok(!rule.includes('#pillMic'), rule);
 });
-test('from page load the microphone and the logo both open live voice, not the old dictation', () => {
-  const boot = vm.slice(vm.indexOf('function boot()'), vm.indexOf('function bindPillMic()'));
-  assert.match(boot, /if \(supported\(\)\) \{ buildUI\(\); bindPillMic\(\); \}/);
+test('from page load the logo opens live voice, not the old dictation', () => {
+  assert.match(vm.slice(vm.indexOf('function boot()')), /if \(supported\(\)\) \{ buildUI\(\); \}/);
 });
 test('desktop app: the logo can be clicked, and the voice screen\'s close button is not under the window buttons', () => {
   assert.match(main, /\.topbar #orbShell[^{}]*\{-webkit-app-region:no-drag\}/);

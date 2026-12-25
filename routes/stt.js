@@ -2,6 +2,7 @@
 // multipart "file" (or JSON "audio" data URL) + optional "hint" (the app language, only used to bias spelling).
 import { Router } from 'express';
 import { transcribe } from '../lib/stt.js';
+import { listenLanguages } from '../lib/voice/scribeRealtime.js';
 
 export function sttRouter({ upload, getVocab = async () => '', env = process.env, fetchImpl = globalThis.fetch, log = console } = {}) {
   const r = Router();
@@ -19,7 +20,10 @@ export function sttRouter({ upload, getVocab = async () => '', env = process.env
       }
       const hint = String(req.body?.hint || '').slice(0, 5).toLowerCase();
       const vocab = await getVocab(req.user?.id).catch(() => '');
-      const out = await transcribe({ buffer, mime, filename, hint, vocab, env, fetchImpl, log });
+      // a voice message (kind=voice): ElevenLabs first, it is the better one at Uzbek; OpenAI answers if it fails. VOICE_MESSAGE_STT=openai turns this around.
+      const voice = req.body?.kind === 'voice' && env.ELEVENLABS_API_KEY && env.VOICE_MESSAGE_STT !== 'openai';
+      const pick = voice ? { provider: 'elevenlabs', fallback: env.OPENAI_API_KEY ? 'openai' : '', langs: listenLanguages(env, hint) } : {};
+      const out = await transcribe({ buffer, mime, filename, hint, vocab, env, fetchImpl, log, ...pick });
       if (out.fellBack) log.warn && log.warn(`[stt] answered by the fallback (${out.provider})`);
       log.log && log.log(`[stt] ${out.provider}${out.model ? '/' + out.model : ''} ${out.ms}ms lang=${out.lang || '?'} "${out.text.slice(0, 60)}"`);
       return res.json({ ok: true, text: out.text.trim(), lang: out.lang, provider: out.provider, ms: out.ms });

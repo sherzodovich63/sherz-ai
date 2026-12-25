@@ -1,7 +1,7 @@
 {
   "name": "sherz-desktop",
   "productName": "SHERZ",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "SHERZ for Windows, macOS and Linux",
   "author": "SHERZ AI",
   "private": true,

@@ -40,7 +40,7 @@ test('stt: gpt-transcribe gets keywords[] and no response_format / language', as
 test('stt: elevenlabs scribe request + response', async () => {
   let url, headers, form; const fetchImpl = async (u, o) => { url = u; headers = o.headers; form = o.body; return reply(200, { text: 'Салом дўстим', language_code: 'uzb' }); };
   const out = await transcribe({ ...audio, provider: 'elevenlabs', env: { ELEVENLABS_API_KEY: 'ek' }, fetchImpl });
-  assert.match(url, /api\.elevenlabs\.io\/v1\/speech-to-text/); assert.equal(headers['xi-api-key'], 'ek'); assert.equal(form.get('model_id'), 'scribe_v1');
+  assert.match(url, /api\.elevenlabs\.io\/v1\/speech-to-text/); assert.equal(headers['xi-api-key'], 'ek'); assert.equal(form.get('model_id'), 'scribe_v3');
   assert.equal(out.text, "Salom do'stim");
 });
 test('stt: when the main engine fails the fallback answers; when both fail it throws', async () => {
