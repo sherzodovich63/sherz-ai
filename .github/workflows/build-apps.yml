@@ -1,13 +1,13 @@
 # Builds the SHERZ apps in the cloud, so no Mac / Windows PC / Android Studio is needed on your side.
 # Run it:  GitHub → Actions → "Build apps" → Run workflow.   Downloads appear at the bottom of the run page (Artifacts).
-# Optional: Settings → Secrets and variables → Actions → Variables → SHERZ_API_URL = your backend URL (default: https://sherz-ai.onrender.com)
+# Optional: Settings → Secrets and variables → Actions → Variables → SHERZ_API_URL = your backend URL (default: https://www.sherz.si)
 name: Build apps
 on:
   workflow_dispatch: {}
   push:
     tags: [ 'app-v*' ]
 env:
-  SHERZ_API_URL: ${{ vars.SHERZ_API_URL || 'https://sherz-ai.onrender.com' }}
+  SHERZ_API_URL: ${{ vars.SHERZ_API_URL || 'https://www.sherz.si' }}
 jobs:
   desktop:
     strategy:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 20 }
+        with: { node-version: 22 }
       - run: npm install --prefix apps/desktop
       - run: node apps/scripts/sync-web.mjs
       - run: npx electron-builder --publish never

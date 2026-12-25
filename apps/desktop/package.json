@@ -1,12 +1,13 @@
 {
   "name": "sherz-desktop",
   "productName": "SHERZ",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "SHERZ for Windows, macOS and Linux",
   "author": "SHERZ AI",
   "private": true,
   "main": "src/main.cjs",
   "scripts": {
+    "postinstall": "install-electron",
     "start": "electron .",
     "dist": "electron-builder",
     "dist:win": "electron-builder --win --publish never",
@@ -19,10 +20,11 @@
     "debug": "electron . --sherz-debug"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.8.11",
+    "sherz-ai": "file:../.."
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
   }
 }

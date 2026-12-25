@@ -10,7 +10,7 @@ streaming chat, voice and the Work Space thread are exactly what the website run
 
 ## Without installing anything — GitHub builds them
 Push the project to GitHub → **Actions → Build apps → Run workflow**. Download `.exe`, `.dmg`, `.apk` from the run's *Artifacts*.
-Set the backend with the repository variable `SHERZ_API_URL` (default `https://sherz-ai.onrender.com`).
+Set the backend with the repository variable `SHERZ_API_URL` (default `https://www.sherz.si`).
 
 ## On your own computer
 ```

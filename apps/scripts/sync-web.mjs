@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const SRC = path.resolve(HERE, '../../public');
 export const OUT = path.resolve(HERE, '../www');
-export const DEFAULT_API = 'https://sherz-ai.onrender.com';
+export const DEFAULT_API = 'https://www.sherz.si';
 
 // Some code of the web app calls the backend with a RELATIVE path (fetch('/api/chat'), EventSource('/api/…')). On the website that reaches the server
 // behind the same address; inside an app the page lives on app://sherz, so those calls must go to the real backend. This shim does that, once, for everything.
@@ -28,7 +28,7 @@ export function injectConfig(html, { api = DEFAULT_API, push = false, dev = fals
 function copyDir(from, to) {
   fs.mkdirSync(to, { recursive: true });
   for (const e of fs.readdirSync(from, { withFileTypes: true })) {
-    if (e.name.startsWith('.')) continue;
+    if (e.name.startsWith('.') || /\.bak-|\.orig$/.test(e.name)) continue;          // patch backups do not belong in the app
     const a = path.join(from, e.name), b = path.join(to, e.name);
     if (e.isDirectory()) copyDir(a, b); else fs.copyFileSync(a, b);
   }

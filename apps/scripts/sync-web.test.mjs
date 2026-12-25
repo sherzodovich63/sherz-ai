@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { injectConfig, syncWeb, OUT, API_SHIM } from './sync-web.mjs';
+import os from 'node:os';
+import path from 'node:path';
+import { injectConfig, syncWeb, OUT, API_SHIM, DEFAULT_API } from './sync-web.mjs';
 
 test('injectConfig: settings go first inside <head>, once, with a clean backend URL', () => {
   const a = injectConfig('<!doctype html><html><head>\n<meta charset="utf-8"><script>var x=1</script></head><body></body></html>', { api: 'https://api.example.com///', push: true });
@@ -21,7 +23,7 @@ test('API shim: relative backend calls are sent to the real backend, static file
   assert.equal(new win.EventSource('https://x/y').u, 'https://x/y');
 });
 test('syncWeb warns loudly when public/index.html is not the SHERZ chat page', () => {
-  const tmp = fs.mkdtempSync('/tmp/sw-'); fs.writeFileSync(`${tmp}/index.html`, '<!doctype html><html><head><title>SHERZ AI</title></head><body><div id="app"></div><script src="native.js"></script><script src="script.js"></script></body></html>');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-')); fs.writeFileSync(`${tmp}/index.html`, '<!doctype html><html><head><title>SHERZ AI</title></head><body><div id="app"></div><script src="native.js"></script><script src="script.js"></script></body></html>');
   const r = syncWeb({ api: 'https://x.example', src: tmp });
   assert.ok(r.warn.some((w) => /NOT the SHERZ chat page/.test(w)), r.warn.join('|'));
   assert.ok(r.warn.some((w) => /native\.js/.test(w)));
@@ -33,6 +35,15 @@ test('syncWeb: the real web app is copied and ready for the apps', () => {
   assert.ok(fs.existsSync(`${OUT}/i18n.js`) && fs.existsSync(`${OUT}/native.js`) && fs.existsSync(`${OUT}/sherz-modern.css`));
   assert.match(html, /window\.SHERZ_API_URL="https:\/\/x\.example"/);
   assert.match(html, /src="\/native\.js"/); assert.deepEqual(r.warn, []);
+  fs.rmSync(OUT, { recursive: true, force: true });
+});
+
+test('the apps talk to the live site, and patch backups stay out of the bundle', () => {
+  assert.equal(DEFAULT_API, 'https://www.sherz.si');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sw-'));
+  for (const f of ['index.html', 'index.html.bak-old', 'app.js', 'app.js.orig']) fs.writeFileSync(path.join(tmp, f), '<!doctype html><html><head></head></html>');
+  syncWeb({ src: tmp });
+  assert.deepEqual(fs.readdirSync(OUT).sort(), ['app.js', 'index.html']);
   fs.rmSync(OUT, { recursive: true, force: true });
 });
 
