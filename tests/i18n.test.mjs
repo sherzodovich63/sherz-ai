@@ -63,7 +63,7 @@ test('wiring: page loads i18n.js, sends lang, has the picker; server threads lan
   for (const l of ['auto', 'uz', 'en', 'ru']) assert.match(html, new RegExp(`data-lang-pref="${l}"`));
   const server = fs.readFileSync(new URL('../server.js', import.meta.url), 'utf8');
   assert.match(server, /lang: langFromBody\(req\.body\)/); assert.match(server, /lang: lang \|\| null, voice: true/);
-  assert.match(fs.readFileSync(new URL('../brain/brain.js', import.meta.url), 'utf8'), /withLanguage\(systemPrompt, lang\)/);
+  assert.match(fs.readFileSync(new URL('../brain/brain.js', import.meta.url), 'utf8'), /withLanguage\(systemPrompt, lang, langLock\)/);
   assert.match(fs.readFileSync(new URL('../brain/expertTurn.js', import.meta.url), 'utf8'), /languageFactForMessages\(workingMessages\)/);
 });
 

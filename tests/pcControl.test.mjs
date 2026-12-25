@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { cleanStep, cleanSteps, cleanHistory, nextStep, findPlace, controlRoute, takeStep, CONTROL_SYSTEM } from '../lib/controlStep.js';
+import { cleanStep, cleanSteps, cleanHistory, nextStep, findPlace, controlRoute, takeStep, CONTROL_SYSTEM, spokenAnswer as heardByServer, isEchoOf } from '../lib/controlStep.js';
 import { lookGate, controlGoal, withoutControl, startPhrase } from '../lib/screenAsk.js';
 import { isScreenPicture } from '../lib/chatImage.js';
-const req = createRequire(import.meta.url), { createControl, cleanAction, offLimits } = req('../apps/desktop/src/control.cjs');
+const req = createRequire(import.meta.url), { createControl, cleanAction, offLimits, spokenAnswer } = req('../apps/desktop/src/control.cjs');
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 
 function desk(t, over = {}) {
@@ -52,8 +52,10 @@ test('private windows, system tools and SHERZ itself are never offered, and the 
 test('actions are cleaned: bad ones refused, window-leaving hotkeys refused, dangerous ones need a second click', () => {
   for (const x of [null, {}, { type: 'run' }, { type: 'click', x: 1200, y: 1 }, { type: 'click' }, { type: 'type', text: '' }, { type: 'type', text: 'a'.repeat(1001) }, { type: 'keys', keys: ['win', 'r'] }, { type: 'keys', keys: ['alt', 'tab'] }, { type: 'keys', keys: ['ctrl', 'shift', 'escape'] }, { type: 'keys', keys: ['ctrl'] }, { type: 'keys', keys: ['a', 'b'] }, { type: 'scroll', x: 1, y: 1, amount: 0 }]) assert.equal(cleanAction(x), null, JSON.stringify(x));
   assert.deepEqual(cleanAction({ type: 'keys', keys: ['s', 'CTRL'] }).keys, ['ctrl', 's']);
-  for (const x of [{ ...click, label: 'Send' }, { ...click, label: 'Delete file' }, { ...click, label: 'Yuborish' }, { ...click, label: 'O‘chirish' }, { ...click, label: 'Отправить' }, { ...click, say: 'Buy now' }, { type: 'keys', keys: ['enter'] }, { type: 'keys', keys: ['ctrl', 'w'] }, { type: 'type', text: 'hi\n' }, { ...click, risky: true }]) assert.equal(cleanAction(x).risky, true, JSON.stringify(x));
-  for (const x of [click, { type: 'type', text: 'Salom' }, { type: 'keys', keys: ['ctrl', 'c'] }]) assert.equal(cleanAction(x).risky, false, JSON.stringify(x));
+  for (const x of [{ ...click, label: 'Send' }, { ...click, label: 'Delete file' }, { ...click, label: 'Yuborish' }, { ...click, label: 'O‘chirish' }, { ...click, label: 'Отправить' }, { ...click, say: 'Buy now' }, { ...click, label: 'Оплатить' }, { type: 'keys', keys: ['ctrl', 'enter'] }, { type: 'keys', keys: ['shift', 'delete'] }, { ...click, risky: true }]) assert.equal(cleanAction(x).risky, true, JSON.stringify(x));
+  for (const x of [{ type: 'keys', keys: ['enter'] }, { type: 'type', text: 'hi\n' }]) { assert.equal(cleanAction(x, 'Chat - Telegram telegram.exe').risky, true); assert.equal(cleanAction(x, 'News - Chrome chrome.exe').risky, false); }      // Enter sends in a messenger, searches elsewhere
+  for (const x of [{ type: 'type', text: 'qwerty', label: 'Password' }, { type: 'type', text: '123456', label: 'Parol maydoni' }, { type: 'type', text: '4111 1111 1111 1111', label: 'Number' }]) assert.equal(cleanAction(x), null, JSON.stringify(x)); assert.ok(cleanAction({ type: 'type', text: '+998 90 123 45 67', label: 'Phone' }));
+  for (const x of [click, { type: 'type', text: 'Salom' }, { type: 'keys', keys: ['ctrl', 'c'] }, { type: 'keys', keys: ['ctrl', 's'] }, { ...click, label: 'Close' }, { ...click, label: 'Save' }, { ...click, label: 'Sign in' }, { ...click, label: 'Format' }]) assert.equal(cleanAction(x).risky, false, JSON.stringify(x));
 });
 test('limits: time, number of actions; the log never contains what was typed', async (t) => {
   const { c, D, log } = desk(t); await c.start('go'); await c.act({ type: 'type', text: 'my private words', label: 'Note' }); assert.match(log(), /type 16 characters “Note”/); assert.doesNotMatch(log(), /private words/);
@@ -81,9 +83,22 @@ test('server: up to 5 steps in one answer; the list ends at a bad step, after a 
 test('several steps are shown together and done after one Allow; a risky one is asked alone; No does nothing', async (t) => {
   const type = { type: 'type', text: 'hi', label: 'Name' }, send = { ...click, x: 900, label: 'Send' };
   const { c, D, log } = desk(t); await c.start('go'); let before; D.answers = [() => { before = [...D.did]; return 'yes'; }, 'no'];
-  const r = await c.act([click, type, send]); assert.deepEqual(before, []); assert.deepEqual(D.asked.map((a) => a.steps.length), [2, 1]); assert.equal(D.asked[1].steps[0].risky, true); assert.deepEqual(r.results, ['done', 'done', 'refused']); assert.deepEqual(D.did, ['left1@500,300', 'h', 'i']); assert.match(log(), /approved  2 steps/);
+  const r = await c.act([click, type, send]); assert.deepEqual(before, []); assert.deepEqual(D.asked.map((a) => a.steps.length), [2, 1]); assert.equal(D.asked[1].steps[0].risky, true); assert.deepEqual(r.results, ['done', 'done', 'refused']); assert.deepEqual(D.did, ['left1@500,300', 'h', 'i']); assert.match(log(), /approved  this task/);
   const n = desk(t); await n.c.start('go'); n.D.answers = ['no']; assert.deepEqual((await n.c.act([click, click])).results, ['refused']); assert.deepEqual(n.D.did, []);
   const s = desk(t); await s.c.start('go'); s.D.onChar = () => s.D.stopKey(); assert.equal((await s.c.act([type, click])).stopped, 'stopped'); assert.ok(!s.D.did.some((x) => x.startsWith('left')));
+});
+test('one yes covers the task: later steps run without a question, but what cannot be undone is asked again; a new task asks again', async (t) => {
+  const steps = [], { c, D, log } = desk(t, { onStep: (s) => steps.push(s.type) }); await c.start('go'); assert.equal((await c.act(click)).result, 'done'); assert.equal(D.asked.length, 1); assert.equal(D.asked[0].once, true);
+  await c.act([click, { type: 'type', text: 'a' }]); await c.act({ type: 'keys', keys: ['ctrl', 's'] }); assert.equal(D.asked.length, 1); assert.deepEqual(steps, ['click', 'click', 'type', 'keys']);
+  D.answers = ['no']; assert.equal((await c.act({ ...click, label: 'Delete' })).result, 'refused'); assert.equal(D.asked.length, 2); assert.equal(D.asked[1].once, false); await c.act(click); assert.equal(D.asked.length, 2); assert.match(log(), /approved  this task/);
+  c.end('finished'); await c.start('again'); await c.act(click); assert.equal(D.asked.length, 3);
+  const r = desk(t); await r.c.start('go'); await r.c.act({ ...click, label: 'Send' }); await r.c.act(click); assert.equal(r.D.asked.length, 2);      // a yes to one risky step is not a yes to the task
+});
+test('spoken answers: a clear yes, no or stop in three languages; a sentence that only contains one is none; the app and the server agree', () => {
+  const says = { yes: ['Ha, davom et.', 'Tasdiqlayman', 'Ha', 'SHERZ, ha, davom et', 'Xo‘p, bajar', 'Да, продолжай', 'Yes, go ahead.', 'Do it', 'Ҳа'], no: ['Yo‘q', 'Bekor qil', 'Нет', 'Да нет', 'No'], stop: ['To‘xta!', 'Стоп', 'SHERZ stop', 'ha to‘xta'], null: ['Davom etma', 'Ha, lekin avval nomini o‘zgartir', 'Bu nima degani?', 'et', 'please', '', 'yes I told him yesterday that it was okay to go'] };
+  for (const [want, list] of Object.entries(says)) for (const x of list) { assert.equal(String(spokenAnswer(x)), want, x); assert.equal(String(heardByServer(x)), want, x); }
+  const words = (f) => read(f).match(/'(ha xa haa|et eting|yoq kerakmas|toxta toxtat)[^']*'/g).sort(); assert.deepEqual(words('lib/controlStep.js'), words('apps/desktop/src/control.cjs'));
+  assert.ok(isEchoOf('ok', 'OK tugmasini bosaman. Shu vazifani oxirigacha bajaraymi?')); assert.ok(!isEchoOf('ha, davom et', 'Shu vazifani oxirigacha bajaraymi?'));
 });
 test('a list ends when the picture is no longer true: something new opened, or the window moved', async (t) => {
   const a = desk(t); a.D.wins[3] = { title: 'Save as', cls: '#32770', exe: 'C:\\w\\notepad.exe', pid: 10 }; await a.c.start('go'); a.D.onChar = () => { a.D.front = 3; }; const r = await a.c.act([{ type: 'type', text: 'a' }, click]); assert.equal(r.results[0], 'done'); assert.match(r.results[1], /look again/); assert.ok(!a.D.did.some((x) => x.startsWith('left')));
@@ -104,5 +119,5 @@ test('chat: the goal is taken out of the reply and never shown, in any chunking'
 test('wiring: the page cannot approve; only the panel window can; the native file is the one built from the source here', () => {
   const pre = read('apps/desktop/src/preload.cjs'), main = read('apps/desktop/src/main.cjs'); assert.doesNotMatch(pre, /panel:|win-input/); assert.match(main, /if \(!panel \|\| e\.sender !== panel\.webContents\) return;/); assert.match(main, /setContentProtection\(true\)/); assert.match(main, /'Control\+Alt\+S'/);
   const bin = fs.readFileSync(new URL('../apps/desktop/native/win-input.node', import.meta.url)); assert.equal(bin.subarray(0, 2).toString(), 'MZ'); assert.ok(bin.length < 60000);
-  assert.match(main, /if \(!orb \|\| orb\.isDestroyed\(\) \|\| e\.sender !== orb\.webContents\) return;/); assert.doesNotMatch(pre, /orb:do/);      // the page cannot press the orb's buttons either
+  assert.match(main, /if \(!orb \|\| orb\.isDestroyed\(\) \|\| e\.sender !== orb\.webContents\) return;/); assert.doesNotMatch(pre, /orb:do/); assert.match(main, /&& !v\.focus && !\(win\.isVisible\(\) && win\.isFocused\(\)\)/);      // the page cannot press the orb's buttons either
 });

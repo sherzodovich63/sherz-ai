@@ -37,8 +37,8 @@ import {
 } from './brain.js';
 
 import { buildFullSystemContext } from './systemContext.js';
-import { withLanguage, LANGUAGE_REMINDER } from '../lib/locale.js';
-import { languageFactForMessages } from '../lib/langDetect.js';
+import { withLanguage, languageLocked, LANGUAGE_REMINDER } from '../lib/locale.js';
+import { languageFactForMessages as languageOfMessages } from '../lib/langDetect.js';
 import { getToolSchemas, executeTool } from './tools.js';
 import { isExpertModeAllowed, isToolAllowed } from './expertModePermissions.js';
 import { isEngaged as killSwitchEngaged } from '../lib/killSwitch.js';
@@ -66,7 +66,8 @@ function getLastUserText(messages = []) {
  * @param {number} [params.maxToolHops=5] - safety cap so a confused loop can't run away
  * @returns {Promise<{ type:string, content:string, toolTrace:Array, hops:number }>}
  */
-export async function runExpertTurn({ userId, messages, prisma, image, onToken, maxToolHops = 5, workMode = null, agentGate = null, conversationId = null, helperHub = null, trust = null, runs = null, consent = null, run = null, continuation = false, autonomy = null, conventions = null, docRequest = null, onProgress = null, lang = null, webContext = null }) {
+export async function runExpertTurn({ userId, messages, prisma, image, onToken, maxToolHops = 5, workMode = null, agentGate = null, conversationId = null, helperHub = null, trust = null, runs = null, consent = null, run = null, continuation = false, autonomy = null, conventions = null, docRequest = null, onProgress = null, lang = null, langLock = false, webContext = null }) {
+  const languageFactForMessages = (m) => (langLock && languageLocked(lang)) || languageOfMessages(m);
   console.log('🛠️ SHERZ Expert Mode turn', { userId, msgCount: messages?.length, maxToolHops });
 
   // 1) Safety — same gate as normal chat; Expert Mode does not bypass it
@@ -162,7 +163,7 @@ export async function runExpertTurn({ userId, messages, prisma, image, onToken, 
   try { if (reactOn && autonomy && await autonomy.anyEnabled(userId)) autoLine = 'AUTO-RUN: the user allowed some low-risk steps (files.list / files.read / files.mkdir) to run without a click when they match a habit. After you propose a plan, say it is prepared — the card shows whether it ran or is waiting. Never claim it ran yourself.'; } catch { autoLine = ''; }
 
   const expertSystemPrompt =
-    withLanguage(systemPrompt, lang) +
+    withLanguage(systemPrompt, lang, langLock) +
     '\n\n' +
     [
       'EXPERT MODE ACTIVE:',
@@ -192,7 +193,7 @@ export async function runExpertTurn({ userId, messages, prisma, image, onToken, 
     (habitsBlock ? '\n\n' + habitsBlock : '') +
     (conventionsBlock ? '\n\n' + conventionsBlock : '') +
     (webContext ? '\n\n' + webContext : '') +          // live web results / honest limits (lib/webLookup.js)
-    '\n\n' + LANGUAGE_REMINDER;
+    '\n\n' + ((langLock && languageLocked(lang)) || LANGUAGE_REMINDER);
 
   const finalMessages = [
     { role: 'system', content: [expertSystemPrompt, languageFactForMessages(workingMessages)].filter(Boolean).join('\n\n') },

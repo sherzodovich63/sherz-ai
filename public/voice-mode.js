@@ -276,7 +276,7 @@
       try { if (B().authReady) await B().authReady; } catch (e) { /* guest token may still arrive */ }
       if (ws.readyState !== 1) return;
       const conv = S.convId || (B().getConvId && B().getConvId());
-      ws.send(JSON.stringify({ type: 'hello', token: B().getToken(), conversationId: conv && conv !== 'new' ? conv : undefined, lang: B().lang && B().lang(), wake: !!S.byWake, screen: !!(window.SherzScreen && window.SherzScreen.can), control: !!(window.SherzControl && window.SherzControl.can), engine: (function () { try { return new URLSearchParams(location.search).get('voiceengine') || undefined; } catch (e) { return undefined; } })() }));
+      ws.send(JSON.stringify({ type: 'hello', token: B().getToken(), conversationId: conv && conv !== 'new' ? conv : undefined, lang: B().lang && B().lang(), langLock: !!(B().langLock && B().langLock()), wake: !!S.byWake, screen: !!(window.SherzScreen && window.SherzScreen.can), control: !!(window.SherzControl && window.SherzControl.can), engine: (function () { try { return new URLSearchParams(location.search).get('voiceengine') || undefined; } catch (e) { return undefined; } })() }));
     };
     ws.onmessage = (e) => { if (typeof e.data === 'string') { let m; try { m = JSON.parse(e.data); } catch (x) { return; } onJson(m); } else onAudio(e.data); };
     ws.onclose = () => {
@@ -301,7 +301,7 @@
   };
   function onJson(m) {
     switch (m.type) {
-      case 'ready': S.ready = true; S.attempts = 0; flushPending(); if (S.player) S.player.stop(); setStatus(S.muted ? 'muted' : S.micOn ? 'listening' : 'connecting'); if (S.muted) S.ws.send(JSON.stringify({ type: 'mute', on: true })); break;
+      case 'ready': S.ready = true; S.attempts = 0; flushPending(); if (S.player) S.player.stop(); setStatus(S.muted ? 'muted' : S.micOn ? 'listening' : 'connecting'); if (S.muted) S.ws.send(JSON.stringify({ type: 'mute', on: true })); if (window.SherzControl && window.SherzControl.voiceReady) window.SherzControl.voiceReady(); break;
       case 'state':
         if (S.muted) break;
         if (m.state === 'speaking' && S.replyDone) break;                 // a late state after a talk-over: stay listening
@@ -315,7 +315,9 @@
         if (B().addUser && viewing()) S.userBubble = B().addUser(m.text); else { S.userBubble = null; S.skipped = true; }   // the thread is not on screen → it is saved there, not drawn here
         break;
       case 'control': if (window.SherzControl) window.SherzControl.run(String(m.goal || '')); break;
-      case 'look': showScreen(); break;                                    // SHERZ needs to see something: the app's own window picker opens
+      case 'look': showScreen(m.text); break;                              // SHERZ needs to see something: the app takes one picture of the window in front
+      case 'say': if (S.player && S.player.forget) S.player.forget(); S.replyDone = false; S.turn = null; S.aiBubble = null; S.lastActivity = performance.now(); break;      // SHERZ speaks by itself while it works on the computer
+      case 'answer': S.lastActivity = performance.now(); if (S.player && S.player.busy()) S.player.stop(); S.replyDone = true; setCaption(m.text, 'me'); if (window.SherzControl && window.SherzControl.heard) window.SherzControl.heard(String(m.text || '')); break;      // "ha, davom et" / "to‘xta"
       case 'again': if (S.player && S.player.forget) S.player.forget(); S.lastActivity = performance.now(); S.replyDone = false; S.turn = { segs: [], shown: 0 }; break;      // the same question, now with the picture
       case 'segment': if (S.turn) S.turn.segs[m.seq] = m.text; S.segText[m.seq] = m.text; { const sm = detectMood(m.text); if (sm !== 'calm') S.mood = sm; } break;
       case 'reply_done':
@@ -331,10 +333,10 @@
       default: break;
     }
   }
-  async function showScreen() {
-    const ws = S.ws; S.looking = true; let ok = false;
+  async function showScreen(text) {
+    const ws = S.ws; S.looking = true; let ok = false, why = '';
     try {
-      const seen = await window.SherzScreen.look();
+      const seen = await window.SherzScreen.look(text); why = seen.error || '';
       if (seen.file && S.active && ws === S.ws) {
         const fd = new FormData(); fd.append('image', seen.file, 'screen.jpg'); fd.append('mediaInfo', JSON.stringify({ kind: 'screen' }));
         if (S.userBubble && S.userBubble.isConnected && B().showScreen) B().showScreen(S.userBubble, seen.file);
@@ -342,7 +344,7 @@
       }
     } catch (e) { console.warn('[voice] screen:', e && e.message); }
     S.looking = false; S.lastActivity = performance.now();
-    if (!ok && S.active && ws === S.ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'screen', none: true }));
+    if (!ok && S.active && ws === S.ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'screen', none: true, why }));
   }
   function onServerError(m) {
     if (m.fatal) { fail(FRIENDLY[m.code] ? t(FRIENDLY[m.code]) : t('Voice isn’t available right now.')); return; }
@@ -478,6 +480,7 @@
     if (!S.active || !S.byWake || S.muted) return;
     const playing = S.player && S.player.busy();
     if (playing || S.status === 'thinking' || S.status === 'speaking' || S.status === 'connecting') { S.lastActivity = performance.now(); return; }
+    if (window.SherzControl && window.SherzControl.running) { S.lastActivity = performance.now(); return; }                      // SHERZ is working for them: stay, to hear "ha" and "to‘xta"
     if (!S.looking && performance.now() - S.lastActivity > idleMs()) { sleepTone(); end('', true); }
   }
   function tickClock() { if (!ui.pillTime) return; const s = Math.floor((Date.now() - S.startedAt) / 1000); ui.pillTime.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
@@ -728,5 +731,5 @@
   setTimeout(boot, 800); setTimeout(boot, 2500);
 
   function toggle() { if (S.active && !S.shown) show(); else if (S.active) end(); else open(); }
-  window.SherzVoice = { get idleSeconds() { return idleMs() / 1000; }, set idleSeconds(n) { try { localStorage.setItem(IDLE_KEY, String(Math.max(8, Math.min(60, parseInt(n, 10) || IDLE_DEFAULT_S)))); } catch (e) { /* private window */ } }, detectMood, open, end, toggle, supported, show, minimize, setMuted, get active() { return S.active; }, _state: S };
+  window.SherzVoice = { get idleSeconds() { return idleMs() / 1000; }, set idleSeconds(n) { try { localStorage.setItem(IDLE_KEY, String(Math.max(8, Math.min(60, parseInt(n, 10) || IDLE_DEFAULT_S)))); } catch (e) { /* private window */ } }, detectMood, open, end, toggle, supported, show, minimize, setMuted, get active() { return S.active; }, send(o) { if (!S.active || !S.ready || !S.ws || S.ws.readyState !== 1) return false; S.ws.send(JSON.stringify(o)); return true; }, _state: S };
 })();

@@ -2710,12 +2710,15 @@ html.platform-ios body {
       }
     }
     // One place builds the request: multipart when a picture is attached, JSON otherwise.
+    // the language chosen in Appearance ('uz' | 'ru' | 'en'), or '' on "Auto"
+    function langLock(){ const L = window.SherzI18n; return L && L.pref && L.pref !== 'auto' && ['uz','ru','en'].includes(L.lang) ? L.lang : ''; }
     function buildChatRequest(q, file, expert, info, screen){
       const uiLang = (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en');          // the language picked in Appearance, or the device language
       histCache.delete(currentConvId);                              // a new turn is about to be saved: the cached copy of this thread would miss it
       const base = { message: q, userId: GUEST_ID, conversationId: currentConvId || 'new', lang: uiLang };
+      if (langLock()) base.langLock = true;                       // chosen in Appearance (not "Auto"): SHERZ stays in it
       if (window.SherzControl && window.SherzControl.can) base.canControl = true;      // mouse and keyboard: only the Windows app, every action approved there
-      if (screen) base[screen] = true;                            // canSeeScreen: SHERZ may ask to look · screenDeclined: it asked, and no window was chosen
+      if (screen) base[screen === 'private' ? 'screenDeclined' : screen] = screen === 'private' ? 'private' : true;                            // canSeeScreen: SHERZ may ask to look · screenDeclined: it asked, and no window was chosen
       if (expert) base.expertMode = true;                         // "/agent …" → Expert Mode, where the model may PROPOSE plans
       if (file){
         const fd = new FormData();                               // NB: no manual Content-Type — the browser adds the boundary
@@ -2754,7 +2757,7 @@ html.platform-ios body {
       const bubble = addUser(msg, null, files.length ? { pending: true } : null);
       if (msg) setMoodUI(detectMood(msg));
       if (bubble && files.length) fillUserMedia(bubble, files);  // thumbnails fill in a moment later (not awaited)
-      sendToServer(msg, 'text', { file: seen.file || file, files, expert, looked: !!seen.declined, declined: !!seen.declined, onRejected: ()=>{
+      sendToServer(msg, 'text', { file: seen.file || file, files, expert, looked: !!seen.declined, declined: seen.declined, onRejected: ()=>{
         // the server/preparation refused the media: give the person their text and attachment back so they can fix and resend
         if (!ta.value) ta.value = sent;
         if (files.length && !seen.file && att.restore && !att.get()) att.restore(files);
@@ -3635,7 +3638,7 @@ html.platform-ios body {
         const r = await fetchWithAuth(apiUrl('/api/tts'), {
           method: 'POST',
           headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ text: q })
+          body: JSON.stringify({ text: q, ...(langLock() ? { lock: langLock() } : {}) })
         });
         if (!r.ok) throw new Error(`TTS HTTP ${r.status}`);
 
@@ -3768,7 +3771,7 @@ html.platform-ios body {
         const ac = new AbortController(), killer = setTimeout(() => ac.abort(), 15000);    // a hung voice request must never freeze the reply: after 15 s the sentence is shown as text
         seg.p = fetchWithAuth(apiUrl('/api/tts'), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ac.signal,
-          body: JSON.stringify({ text: seg.text.trim() })
+          body: JSON.stringify({ text: seg.text.trim(), ...(langLock() ? { lock: langLock() } : {}) })
         }).then(r => r.ok ? r.blob() : Promise.reject(new Error('TTS HTTP ' + r.status)))
           .then(b => (b && b.size) ? b : null)
           .catch(e => { console.warn('[voice-sync] TTS failed for a sentence — showing its text only:', e.message); return null; })
@@ -3907,7 +3910,7 @@ html.platform-ios body {
           if (!opts.prepared){ hideTyping(); setStatus('idle'); if (opts.onRejected) opts.onRejected(); return addError(opts.prepErr || 'I could not read that file.'); }
         }
         const canLook = !opts.file && !opts.expert && !opts.looked && !!(window.SherzScreen && window.SherzScreen.can);
-        const req = buildChatRequest(q, opts.prepared || null, opts.expert, opts.info, opts.declined ? 'screenDeclined' : canLook ? 'canSeeScreen' : '');
+        const req = buildChatRequest(q, opts.prepared || null, opts.expert, opts.info, opts.declined ? (opts.declined === 'private' ? 'private' : 'screenDeclined') : canLook ? 'canSeeScreen' : '');
         const r = await fetchWithAuth(apiUrl('/api/chat-stream'), {
           method:'POST',
           headers: req.headers,
@@ -4017,10 +4020,10 @@ html.platform-ios body {
 
         if (wantsLook){                                       // SHERZ needs to see something: the person picks a window, then the same question goes out again with the picture
           clearTimeout(wd); if (vs) vs.cancel(); wrap.remove(); streamWrap = null; setStatus('idle');
-          const mine = Array.from(feed.querySelectorAll('.bubble.me')).pop(), seen = await window.SherzScreen.look();
+          const mine = Array.from(feed.querySelectorAll('.bubble.me')).pop(), seen = await window.SherzScreen.look(text);
           if (turnAbort.signal.aborted) return;               // another chat was opened meanwhile
           if (seen.file) showScreenPicture(mine, seen.file);
-          return await sendToServer(text, source, { ...opts, prepared: null, info: null, looked: true, declined: !seen.file, file: seen.file || null, files: seen.file ? [seen.file] : [] });
+          return await sendToServer(text, source, { ...opts, prepared: null, info: null, looked: true, declined: seen.file ? false : seen.error === 'private' ? 'private' : true, file: seen.file || null, files: seen.file ? [seen.file] : [] });
         }
         const said = (finalText != null ? finalText : liveText).trim();
         wrap._raw = said;                   // lets "Copy" / "Delete" work on this streamed bubble
@@ -4132,13 +4135,14 @@ html.platform-ios body {
     });
 
     $('text').addEventListener('input', ()=> markActivity());
+    const atWork = () => ['thinking','transcribing','responding','speaking'].includes(lastMode);      // entering or leaving the text box must not hide that SHERZ is still busy
     $('text').addEventListener('focus', ()=>{
       markActivity();
-      setStatus('listening');
+      if (!atWork()) setStatus('listening');
     });
     $('text').addEventListener('blur', ()=>{
       markActivity();
-      setStatus('idle');
+      if (!atWork()) setStatus('idle');
     });
 
     $('send').addEventListener('click', ()=>{
@@ -5141,7 +5145,7 @@ function hideProactiveReturnToast(){
       // voice messages (public/voice-message.js): the recognised text goes out as a normal typed message, so the answer is text and the microphone stays off
       fetch: (u, o) => fetchWithAuth(u, o), userId: () => GUEST_ID, status: (m) => setStatus(m), sendText: async (text, wrap, note) => {
         const seen = window.SherzScreen ? await window.SherzScreen.spoken(text) : { file: null };
-        if (!seen.file) return sendToServer(text, 'text', { looked: !!seen.declined, declined: !!seen.declined });
+        if (!seen.file) return sendToServer(text, 'text', { looked: !!seen.declined, declined: seen.declined });
         showScreenPicture(wrap, seen.file);
         return sendToServer(text, 'text', { file: seen.file, files: [seen.file] });
       },
@@ -5149,6 +5153,7 @@ function hideProactiveReturnToast(){
       hint: (s) => (s ? showComposerHint(s) : hideComposerHint()), active: () => { markActivity(); setOrbChatActive(true); }, scroll: () => { feed.scrollTop = feed.scrollHeight; },
       getConvId: () => currentConvId,
       lang: () => (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en'),
+      langLock: () => !!langLock(),
       viewing: (id) => (id ? currentConvId === id : !currentConvId),          // is the thread the voice session belongs to the one on screen?
       threadLabel: () => { try{ return ($('modeBadgeText') && $('modeBadgeText').textContent) || 'SHERZ'; }catch(e){ return 'SHERZ'; } },
       // after a voice session: the saved messages of that thread replace the live bubbles (real ids → select / delete work, nothing doubled)

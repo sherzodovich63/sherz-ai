@@ -100,3 +100,12 @@ test('live voice: the same model as the chat, with the language; a model the nor
   assert.equal((await ask()).ok, true); assert.equal((await ask()).ok, true); assert.deepEqual(seen.map((x) => /dialogue/.test(x.url)), [false, true, true]); assert.deepEqual(seen[1].body, { inputs: [{ text: 'Salom', voice_id: 'v' }], model_id: 'eleven_v4_test', language_code: 'uz' });
   seen.length = 0; await drain(makeSynth({ env: { PORT: '1' }, token: 't', fetchImpl, log: quiet })({ text: 'Привет, как дела?' })); assert.equal(seen[0].body.lang, 'ru');
 });
+
+test('one sound everywhere: the person\'s own voice in live talk uses the chat model and settings; the chosen language is sent for every sentence', async () => {
+  const seen = [], fetchImpl = async (url, o) => { seen.push({ url, ...JSON.parse(o.body) }); return { ok: true, status: 200, body: body([1, 2]), arrayBuffer: async () => new ArrayBuffer(2) }; };
+  const env = { ELEVENLABS_API_KEY: 'k', ELEVENLABS_MODEL: 'eleven_v4_turbo' }, say = async (more, text) => { seen.length = 0; await drain(makeSynth({ env, token: 't', fetchImpl, log: quiet, ...more })({ text })); return seen[0]; };
+  const own = await say({ voiceId: 'mine', lang: 'uz' }, 'OK.'); assert.deepEqual([own.model_id, own.language_code, own.voice_settings], ['eleven_v4_turbo', 'uz', { stability: 0.85, similarity_boost: 0.82 }]);
+  assert.equal((await say({ voiceId: 'mine' }, 'Salom, qandaysiz?')).language_code, 'uz'); env.VOICE_CLONE_MODEL = 'eleven_v3'; assert.equal((await say({ voiceId: 'mine' }, 'Salom.')).model_id, 'eleven_v3');
+  assert.equal((await say({ lang: 'uz' }, 'Hmm.')).lang, 'uz');                             // through /api/tts too
+  for (const [text, lock, want] of [['Kompyuter', 'uz', 'uz'], ['Yes, OK.', 'uz', 'uz'], ['Tushundim.', 'ru', 'uz'], ['Хорошо, сейчас посмотрю.', 'uz', 'ru'], ['This is how you say it in English today.', 'uz', 'en'], ['Да.', 'ru', 'ru']]) assert.equal(elevenLang(text, '', lock), want, text);
+});

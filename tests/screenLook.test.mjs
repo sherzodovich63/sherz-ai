@@ -6,7 +6,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { cleanMediaInfo, mediaContextFor, chatImageNote } from '../lib/chatImage.js';
-const { createScreen, isPrivate } = createRequire(import.meta.url)('../apps/desktop/src/screen.cjs');
+const { createScreen, isPrivate, named } = createRequire(import.meta.url)('../apps/desktop/src/screen.cjs');
 const read = (p) => fs.readFileSync(new URL('../' + p, import.meta.url), 'utf8');
 const pic = (tag) => ({ isEmpty: () => false, toDataURL: () => 'data:' + tag, toJPEG: () => Buffer.from(tag) });
 const src = (id, name) => ({ id, name, thumbnail: pic(name) });
@@ -18,8 +18,8 @@ function boot(t, sources, pick, more = {}) {
   return { s, seen, log: () => { try { return fs.readFileSync(s.logFile, 'utf8'); } catch { return ''; } } };
 }
 test('private windows are recognised by title, ordinary ones are not', () => {
-  for (const x of ['New tab - Microsoft Edge [InPrivate]', 'Mozilla Firefox Private Browsing', 'Инкогнито', 'Bitwarden', 'KeePassXC', 'Windows Security', 'Uzum Bank - Chrome', 'Сбербанк Онлайн', 'Payme', 'Reset your password - Chrome', 'Смена пароля', 'To‘lov sahifasi']) assert.ok(isPrivate(x), x);
-  for (const x of ['report.docx - Word', 'SHERZ - Visual Studio Code', 'YouTube - Google Chrome', 'Command Prompt', 'Отчёт.xlsx - Excel', 'Yangi hujjat']) assert.ok(!isPrivate(x), x);
+  for (const x of ['New tab - Microsoft Edge [InPrivate]', 'Mozilla Firefox Private Browsing', 'Инкогнито', 'Bitwarden', 'KeePassXC', 'Windows Security', 'Uzum Bank - Chrome', 'Сбербанк Онлайн', 'Payme', 'Reset your password - Chrome', 'Смена пароля', 'To‘lov sahifasi', '.env - app - Visual Studio Code', '● .env.local - app', 'server.pem - Notepad', 'API keys - Dashboard']) assert.ok(isPrivate(x), x);
+  for (const x of ['report.docx - Word', 'SHERZ - Visual Studio Code', 'YouTube - Google Chrome', 'Command Prompt', 'environment.ts - Editor', 'Keyboard shortcuts', 'Отчёт.xlsx - Excel', 'Yangi hujjat']) assert.ok(!isPrivate(x), x);
 });
 test('one click gives one picture of the chosen window; private windows and SHERZ itself are never offered', async (t) => {
   const { s, seen, log } = boot(t, [src('window:1:0', 'Report - Word'), src('window:2:0', 'My Bank'), src('window:9:0', 'SHERZ'), src('screen:0:0', 'Entire screen')], (o) => o.items[0].id);
@@ -49,6 +49,18 @@ test('server: a screen picture is marked as such, its text is data, and it never
 });
 test('desktop: the page can only ask for the picker, and only the picker window can answer it', () => {
   const pre = read('apps/desktop/src/preload.cjs'), main = read('apps/desktop/src/main.cjs');
-  assert.match(pre, /screenLook: \(\) => ipcRenderer\.invoke\('native:screen-look'\)/); assert.doesNotMatch(pre, /desktopCapturer|picker:/);
+  assert.match(pre, /screenLook: \(o\) => ipcRenderer\.invoke\('native:screen-look', \{ manual:/); assert.doesNotMatch(pre, /desktopCapturer|picker:/);
   assert.match(main, /e\.sender !== picker\.webContents/);
+});
+test('automatic: the window in front is taken without the picker; a private one is refused, never replaced by the next; "/screen" still asks', async (t) => {
+  let front = { handle: 2, own: false }, looked = []; const list = [src('window:9:0', 'SHERZ'), src('window:1:0', 'Report - Word'), src('window:2:0', 'News - Chrome'), src('window:3:0', 'Ali - Telegram')];
+  const { s, seen, log } = boot(t, list, (o) => o.items[0].id, { auto: () => true, front: () => front, onLooked: (n) => looked.push(n) }), look = async (o) => { const r = await s.look(o); return r.ok ? r.jpeg.toString() : r.error; };
+  assert.equal(await look({ text: 'bu nima?' }), 'News - Chrome'); front = { handle: 0, own: true }; assert.equal(await look(), 'Report - Word');      // no known one: the topmost that is not SHERZ
+  front = { handle: 1, own: true }; assert.equal(await look({ text: 'Telegramda nima yozilgan?' }), 'Ali - Telegram'); assert.equal(seen.offered, null); assert.deepEqual(looked, ['News - Chrome', 'Report - Word', 'Ali - Telegram']);
+  assert.equal(await look({ manual: true }), 'Report - Word'); assert.ok(seen.offered);
+  seen.offered = null; const n = seen.captures; list[1].name = '.env - app - Visual Studio Code'; front = { handle: 1, own: false }; assert.equal(await look(), 'private'); assert.equal(seen.captures, n); assert.equal(seen.offered, null); assert.match(log(), /refused  a private window is in front/);
+});
+test('automatic, for the mouse: the same window, and the reason comes from the rules; ordinary words do not choose a program', async (t) => {
+  const { s, seen } = boot(t, [src('window:1:0', 'Report - Word'), src('window:2:0', 'My Bank')], () => null, { auto: () => true, front: () => ({ handle: 2 }) }); assert.equal(await s.choose(() => false), 2); assert.equal(seen.offered, null);      // control.cjs refuses it and says why
+  assert.ok(named('Chrome’da och', { name: 'OK - Google Chrome' })); assert.ok(!named('what does this word mean', { name: 'a - Word' })); assert.ok(named('Word’da yoz', { name: 'a - Word' }, true)); assert.ok(!named('ok', { name: 'OK' }, true));
 });

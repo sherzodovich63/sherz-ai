@@ -9,13 +9,13 @@ const { pathToFileURL } = require('node:url');
 const { t, pick } = require('./i18n-main.cjs');
 const { createHelper } = require('./helper.cjs');
 const { createScreen } = require('./screen.cjs');
-const { createControl } = require('./control.cjs');
+const { createControl, spokenAnswer } = require('./control.cjs');
 
 const SCHEME = 'app', HOST = 'sherz', ORIGIN = `${SCHEME}://${HOST}`;
 const DEV_URL = process.env.SHERZ_DEV_URL || '';                       // e.g. http://localhost:3000 to run the shell against the dev server
 const TEST = process.env.SHERZ_TEST === '1';
 const WWW = app.isPackaged ? path.join(process.resourcesPath, 'www') : path.resolve(__dirname, '../../www');
-const DEFAULTS = { hotkey: 'CommandOrControl+Shift+Space', closeToTray: true, launchAtLogin: false, screenLook: true, pcControl: true, orb: true, orbAlways: false, bounds: null };
+const DEFAULTS = { hotkey: 'CommandOrControl+Shift+Space', closeToTray: true, launchAtLogin: false, screenLook: true, pcControl: true, autoLook: true, orb: true, orbAlways: false, bounds: null };
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
@@ -83,7 +83,7 @@ html,body{height:100%;margin:0}
     try { if (!win.isMinimized() && !win.isMaximized()) settings.bounds = win.getBounds(); saveSettings(); } catch {}
     if (!quitting && settings.closeToTray && tray) { e.preventDefault(); win.hide(); }
   });
-  win.on('focus', () => { orbView.until = 0; orbView.pinned = false; paintOrb(); }); for (const ev of ['blur', 'hide', 'minimize']) win.on(ev, () => setTimeout(paintOrb, 60));
+  win.on('focus', () => { orbView.until = 0; paintOrb(); }); for (const ev of ['blur', 'hide', 'minimize']) win.on(ev, () => { orbView.focus = false; setTimeout(paintOrb, 60); });
   win.on('closed', () => { win = null; rendererReady = false; });
   // links: the app only ever shows its own origin; everything else opens in the real browser
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
@@ -150,7 +150,15 @@ function helperMenu() {
   ];
 }
 
-// ───────── "look at my screen": one picture of one window, chosen in our own window (see screen.cjs) ─────────
+// ───────── "look at my screen": one picture of the window in front, or of one chosen in our own picker (see screen.cjs) ─────────
+let lastFront = 0;                                                               // the last window that was not SHERZ: what the person means while they type in SHERZ itself
+function frontWindow() {                                                         // → { handle, own }: own = SHERZ is in front right now
+  if (process.platform !== 'win32' && !winInput) return { handle: 0, own: !!BrowserWindow.getFocusedWindow() };
+  try {
+    const h = input().foreground(), w = h ? input().window(h) : null, own = !!w && w.pid === process.pid; if (w && !own && w.title && !/^(Shell_TrayWnd|Shell_SecondaryTrayWnd|Progman|WorkerW|XamlExplorerHostIslandWindow)$/.test(w.cls)) lastFront = h;
+    const l = lastFront ? input().window(lastFront) : null; return { handle: l && !l.minimized ? lastFront : 0, own };
+  } catch { return { handle: 0, own: false }; }
+}
 let look = null, picker = null, pickerData = null, pickerDone = null;
 function openPicker(offered) {
   return new Promise((resolve) => {
@@ -168,10 +176,12 @@ function openPicker(offered) {
 function setupScreen() {
   look = createScreen({
     dir: app.getPath('userData'), enabled: () => !!settings.screenLook, onChange: () => refreshTray(), openPicker, getSources: (o) => desktopCapturer.getSources(o),
+    auto: () => !!settings.autoLook, front: frontWindow, exeOf: (h) => { try { return (input().window(h) || {}).exe || ''; } catch { return ''; } }, onLooked: (name) => { orbView.looked = name; orbView.lookedAt = Date.now(); paintOrb(); },
     ownIds: () => BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()),
     hideOwn: async () => { if (!win || !win.isVisible() || !win.isFocused()) return () => {}; win.hide(); await new Promise((r) => setTimeout(r, 450)); return showWindow; },
   });
-  ipcMain.handle('native:screen-look', async (e) => { if (!trusted(e)) return null; const r = await look.look(); return r.ok ? { ok: true, jpeg: new Uint8Array(r.jpeg) } : r; });
+  if (process.platform === 'win32') setInterval(() => { if (settings.autoLook && settings.screenLook) frontWindow(); }, 1000);
+  ipcMain.handle('native:screen-look', async (e, o) => { if (!trusted(e)) return null; const r = await look.look({ manual: !!(o && o.manual === true), text: String((o && o.text) || '').slice(0, 600) }); return r.ok ? { ok: true, jpeg: new Uint8Array(r.jpeg) } : r; });
   ipcMain.handle('picker:list', (e) => (!picker || e.sender !== picker.webContents ? null : pickerData));
   ipcMain.on('picker:choose', (e, id, keep) => { if (!picker || e.sender !== picker.webContents) return; if (pickerDone) pickerDone(typeof id === 'string' ? { id, keep: keep === true } : null); });
 }
@@ -181,6 +191,7 @@ function screenMenu() {
   return [
     ...(look.again() ? [{ label: t('sStop', lang, look.again().name.slice(0, 40) || t('sScreen', lang), new Date(look.again().until).toTimeString().slice(0, 5)), click: () => look.forget() }] : []),
     { label: t('sAllow', lang), type: 'checkbox', checked: !!settings.screenLook, click: (i) => setScreenLook(i.checked) },
+    { label: t('sAuto', lang), type: 'checkbox', checked: !!settings.autoLook, enabled: !!settings.screenLook, click: (i) => { settings.autoLook = i.checked; saveSettings(); refreshTray(); } },
     ...(fs.existsSync(look.logFile) ? [{ label: t('sLog', lang), click: () => shell.openPath(look.logFile) }] : []),
     { type: 'separator' },
   ];
@@ -211,16 +222,19 @@ function sideWindow(file, o, hash) {                                            
   const w = new BrowserWindow({ show: false, frame: false, resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, alwaysOnTop: true, title: 'SHERZ', ...o, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, ...(o.webPreferences || {}) } });
   w.setAlwaysOnTop(true, 'screen-saver'); w.setContentProtection(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', (e) => e.preventDefault()); w.loadFile(path.join(__dirname, file), hash ? { hash } : {}); return w;
 }
-const PANEL = { width: 430, height: 290 };
+const PANEL = { width: 428, height: 168 }, PANEL_WORK = 168;                       // the window is a little bigger than the card (its shadow); while a question is shown it grows to the card's height
 function placePanel(all) {                                                           // in a corner that does not hide the place in question
   const p = all && all[0], q = (all || []).map(toDip), a = screen.getDisplayNearestPoint(toDip(p || input().cursor())).workArea;
   const spots = [[a.x + a.width - PANEL.width - 16, a.y + a.height - PANEL.height - 16], [a.x + 16, a.y + a.height - PANEL.height - 16], [a.x + a.width - PANEL.width - 16, a.y + 16], [a.x + 16, a.y + 16]];
   const clear = ([x, y], m) => q.every((c) => c.x < x - m || c.x > x + PANEL.width + m || c.y < y - m || c.y > y + PANEL.height + m), free = spots.find((s) => clear(s, 60)) || spots.find((s) => clear(s, 4)) || spots[0]; panel.setBounds({ x: Math.round(free[0]), y: Math.round(free[1]), ...PANEL });
 }
+function fitPanel() {                                                              // new height, same corner
+  if (!panel || panel.isDestroyed()) return; const b = panel.getBounds(), a = screen.getDisplayMatching(b).workArea, low = b.y + b.height / 2 > a.y + a.height / 2; panel.setBounds({ x: b.x, width: PANEL.width, height: PANEL.height, y: low ? b.y + b.height - PANEL.height : b.y });
+}
 async function showPanel(d, p) {
-  if (!panel || panel.isDestroyed()) { panelReady = new Promise((r) => { showPanel.ready = r; }); panel = sideWindow('panel.html', { ...PANEL, backgroundColor: '#12121a', webPreferences: { preload: path.join(__dirname, 'panel-preload.cjs') } }); const mine = panel; mine.on('closed', () => { if (panel === mine) { panel = null; if (control) control.stop('stopped'); } }); }
+  if (!panel || panel.isDestroyed()) { panelReady = new Promise((r) => { showPanel.ready = r; }); panel = sideWindow('panel.html', { ...PANEL, transparent: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'panel-preload.cjs') } }); const mine = panel; mine.on('closed', () => { if (panel === mine) { panel = null; if (control) control.stop('stopped'); } }); }
   await panelReady; if (!panel || panel.isDestroyed()) return;
-  PANEL.height = d.steps && d.steps.length > 2 ? 390 : 290; if (p || !panel.isVisible()) placePanel(p); panel.webContents.send('panel:show', { lang: pick(lang), words: { stop: t('cStop', lang), yes: d.steps && d.steps.length > 1 ? t('cYesAll', lang, d.steps.length) : t('cYes', lang), sure: t('cSure', lang), no: t('cNo', lang), wrong: t('cWrong', lang), risk: t('cRisk', lang) }, ...d }); if (!panel.isVisible()) panel.showInactive();
+  if (!d.ask && PANEL.height !== PANEL_WORK) { PANEL.height = PANEL_WORK; fitPanel(); } if (p || !panel.isVisible()) placePanel(p); panel.webContents.send('panel:show', { lang: pick(lang), mark: orbMark(), words: { stop: t('cStop', lang), yes: t(d.once ? 'cTask' : 'cYes', lang), sure: t('cSure', lang), no: t('cNo', lang), wrong: t('cWrong', lang), risk: t(d.once ? 'cOnce' : 'cRisk', lang) }, ...d }); if (!panel.isVisible()) panel.showInactive();
 }
 function markPlace(all, numbers = []) {                                             // one ring for each place; with more than one step the ring carries the step's number
   rings = rings.filter((r) => !r.isDestroyed()); rings.slice((all || []).length).forEach((r) => r.hide());
@@ -230,16 +244,17 @@ function markPlace(all, numbers = []) {                                         
     const q = toDip(p); rings[i].setBounds({ x: Math.round(q.x - 44), y: Math.round(q.y - 44), width: 88, height: 88 }); rings[i].showInactive();
   });
 }
+const stepLine = (s) => ({ what: t('c_' + s.type, lang, s.label || '…', s.keys ? s.keys.map((k) => k[0].toUpperCase() + k.slice(1)).join(' + ') : ''), text: s.text || '' });
 function askPanel(a) {
-  const line = (s) => ({ what: t('c_' + s.type, lang, s.label || '…', s.keys ? s.keys.map((k) => k[0].toUpperCase() + k.slice(1)).join(' + ') : ''), text: s.text || '' });
-  const steps = a.steps.map(line), place = a.steps.some((s) => 'x' in s), p = place ? askPanel.place : null, id = ++askId, many = steps.length > 1;
+  const steps = a.steps.map(stepLine), place = a.steps.some((s) => 'x' in s), p = place ? askPanel.place : null, id = ++askId, many = steps.length > 1;
   if (many) markPlace(askPanel.place, a.steps.map((s, i) => ('x' in s ? i + 1 : 0)).filter(Boolean));
-  return new Promise((resolve) => { panelAsk = { id, resolve }; showPanel({ id, ask: true, name: t('cIn', lang, a.name), what: many ? t('cPlan', lang, steps.length) : steps[0].what, why: many ? '' : a.steps[0].say, text: many ? '' : steps[0].text, steps: many ? steps : [], risky: a.steps[0].risky, place }, p).catch(() => resolve('stop')); });
+  if (win && !win.isDestroyed()) win.webContents.send('native:control-ask', { id, once: a.once === true, say: String(a.steps[0].say || steps[0].what).slice(0, 200) });      // so that SHERZ can also ask aloud
+  return new Promise((resolve) => { panelAsk = { id, resolve, once: a.once === true }; showPanel({ id, ask: true, name: t('cIn', lang, a.name), what: many ? t('cPlan', lang, steps.length) : steps[0].what, why: many ? '' : a.steps[0].say, text: many ? '' : steps[0].text, steps: many ? steps : [], risky: a.steps[0].risky, once: a.once === true, place }, p).catch(() => resolve('stop')); });
 }
 function setupControl() {
   if (process.platform !== 'win32' && !TEST) return;
   control = createControl({
-    dir: app.getPath('userData'), input, enabled: () => !!settings.pcControl, ownPids: () => app.getAppMetrics().map((m) => m.pid), pickWindow: (ok) => look.choose(ok), grab: grabWindow, ask: askPanel,
+    dir: app.getPath('userData'), input, enabled: () => !!settings.pcControl, ownPids: () => app.getAppMetrics().map((m) => m.pid), pickWindow: (ok, goal) => look.choose(ok, goal), onStep: (s, name) => { const l = stepLine(s); showPanel({ id: 0, ask: false, name: t('cIn', lang, name), what: l.what, text: l.text, why: t('cWork', lang) }).catch(() => {}); }, grab: grabWindow, ask: askPanel,
     mark: (p) => { askPanel.place = p; markPlace(p); }, makeRoom: (p) => { if (panel && !panel.isDestroyed()) placePanel(p); },
     armStop: (fn) => { try { globalShortcut.unregister(STOP_KEY); return fn ? globalShortcut.register(STOP_KEY, fn) : true; } catch { return false; } },
     onChange: (st) => {
@@ -249,11 +264,20 @@ function setupControl() {
     },
   });
   ipcMain.on('panel:ready', (e) => { if (panel && e.sender === panel.webContents && showPanel.ready) showPanel.ready(); });
+  ipcMain.on('panel:size', (e, h) => { if (!panel || e.sender !== panel.webContents || !panelAsk || !(h > 0)) return; PANEL.height = Math.round(Math.max(PANEL_WORK, Math.min(460, h))); if (askPanel.place) placePanel(askPanel.place); else fitPanel(); });
   ipcMain.on('panel:answer', (e, id, a) => {
     if (!panel || e.sender !== panel.webContents) return;
     if (a === 'stop') { control.stop('stopped'); return; }
-    if (!panelAsk || panelAsk.id !== id || !['yes', 'no', 'wrong'].includes(a)) return;
+    if (['yes', 'no', 'wrong'].includes(a)) answerAsk(id, a);
+  });
+  function answerAsk(id, a) {
+    if (!panelAsk || panelAsk.id !== id) return;
     const { resolve } = panelAsk; panelAsk = null; showPanel({ id: 0, ask: false, name: t('cIn', lang, control.state().name || ''), what: t(a === 'yes' ? 'cWork' : 'cThink', lang) }, askPanel.place).catch(() => {}); resolve(a);
+  }
+  // what the person said while SHERZ works → 'yes' | 'no' | 'stop' | 'click' (needs the button) | null. The words are judged here, not in the page.
+  ipcMain.handle('native:control-voice', (e, text) => {
+    if (!trusted(e) || !control.state().active) return null; const a = spokenAnswer(text); if (a === 'stop' || (a === 'no' && !panelAsk)) { control.stop('stopped'); return 'stop'; }
+    if (!a || !panelAsk) return null; if (a === 'yes' && !panelAsk.once) return 'click'; answerAsk(panelAsk.id, a); return a;
   });
   const reply = (r) => (r && r.jpeg ? { ...r, jpeg: new Uint8Array(r.jpeg) } : r);
   ipcMain.handle('native:control-start', async (e, goal) => (trusted(e) ? reply(await control.start(String(goal || ''))) : null));
@@ -272,40 +296,41 @@ function controlMenu() {
   ];
 }
 
-// ───────── the SHERZ orb in the corner: what SHERZ is doing and saying while the person works in another program (panel.html#orb) ─────────
-const ORB = { width: 84, height: 84 }, ORB_CARD = { width: 360, height: 264 }, ORB_STAYS = 45000;      // stays this long after SHERZ has finished
-let orb = null, orbReady = null, orbTimer = null, orbView = { state: 'idle', text: '', live: false, busy: false, until: 0, pinned: false, shut: false };
+// ───────── the SHERZ orb in the corner: a small circle that shows SHERZ is listening, thinking or speaking while the person works in another program (panel.html#orb) ─────────
+const ORB = { width: 76, height: 76 }, ORB_STAYS = 2500;                          // goes away this long after SHERZ has finished
+let orb = null, orbReady = null, orbTimer = null, orbView = { state: 'idle', live: false, busy: false, focus: false, until: 0, shut: false, looked: '', lookedAt: 0 };
 function paintOrb() {
-  clearTimeout(orbTimer); const v = orbView, away = !!win && !win.isDestroyed() && !(win.isVisible() && win.isFocused());
+  clearTimeout(orbTimer); const v = orbView, away = !!win && !win.isDestroyed() && !v.focus && !(win.isVisible() && win.isFocused());      // never while the person is in SHERZ itself
   if (v.busy && away && !v.shut) v.until = Date.now() + ORB_STAYS;
-  const left = v.until - Date.now(), show = !!settings.orb && away && !quitting && !picker && !(control && control.state().active) && (settings.orbAlways || v.pinned || (!v.shut && left > 0));      // while SHERZ works in a window, its panel is there instead
+  const left = v.until - Date.now(), show = !!settings.orb && away && !quitting && !picker && !(control && control.state().active) && !v.shut && (settings.orbAlways || left > 0);      // while SHERZ works in a window, its panel is there instead
   if (!show) { if (orb && !orb.isDestroyed()) orb.hide(); return; }
-  if (!v.busy && !v.pinned && left > 0) orbTimer = setTimeout(paintOrb, left + 50);
-  if (!orb || orb.isDestroyed()) { orbReady = new Promise((r) => { paintOrb.ready = r; }); orb = sideWindow('panel.html', { ...ORB, transparent: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'panel-preload.cjs') } }, 'orb'); const mine = orb; mine.on('closed', () => { if (orb === mine) orb = null; }); mine.on('blur', () => { try { mine.setFocusable(false); } catch { /* closing */ } }); }
+  if (!v.busy && left > 0) orbTimer = setTimeout(paintOrb, left + 50);
+  if (!orb || orb.isDestroyed()) { orbReady = new Promise((r) => { paintOrb.ready = r; }); orb = sideWindow('panel.html', { ...ORB, transparent: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'panel-preload.cjs') } }, 'orb'); const mine = orb; mine.on('closed', () => { if (orb === mine) orb = null; }); }
   const mine = orb; orbReady.then(() => {
-    if (orb !== mine || mine.isDestroyed()) return; const card = v.pinned || (!v.shut && left > 0 && !!v.text), size = card ? ORB_CARD : ORB, a = screen.getPrimaryDisplay().workArea;
-    mine.setBounds({ x: a.x + a.width - size.width - 12, y: a.y + a.height - size.height - 12, ...size });
-    mine.webContents.send('panel:orb', { lang: pick(lang), state: v.state, live: v.live, busy: v.busy, text: v.text, card, words: { say: t('oSay', lang), send: t('oSend', lang), open: t('open', lang), stop: t('cStop', lang), close: t('oClose', lang), state: t('o_' + v.state, lang) }, mark: orbMark() });
+    if (orb !== mine || mine.isDestroyed()) return; const a = screen.getPrimaryDisplay().workArea, now = v.looked ? t('oLooked', lang, v.looked.slice(0, 60)) : v.busy ? t('o_' + v.state, lang) : 'SHERZ';
+    mine.setBounds({ x: a.x + a.width - ORB.width - 10, y: a.y + a.height - ORB.height - 10, ...ORB });
+    mine.webContents.send('panel:orb', { lang: pick(lang), state: v.busy ? v.state : 'idle', title: `${now}\n${t('oHint', lang)}`, mark: orbMark() });
     if (!mine.isVisible()) mine.showInactive();
   });
+}
+function orbMenu() {
+  Menu.buildFromTemplate([
+    ...(orbView.live || orbView.busy ? [{ label: t('cStop', lang), click: () => { if (win) win.webContents.send('native:orb-stop'); } }] : []),
+    { label: t('open', lang), click: showWindow }, { label: t('oClose', lang), click: () => { orbView.shut = true; paintOrb(); } },      // until the next thing SHERZ is asked
+  ]).popup({ window: orb });
 }
 let markData; const orbMark = () => { if (markData === undefined) { try { markData = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(WWW, 'sherz-icon.svg')).toString('base64'); } catch { markData = ''; } } return markData; };      // the same mark as in the app
 function setOrb(p) { Object.assign(settings, p); saveSettings(); orbView.shut = false; paintOrb(); refreshTray(); }
 function setupOrb() {
   ipcMain.on('native:orb', (e, d) => {
-    if (!trusted(e) || !d) return; const was = orbView.busy; Object.assign(orbView, { state: ['listening', 'thinking', 'speaking'].includes(d.state) ? d.state : 'idle', live: d.live === true, busy: d.busy === true, text: String(d.text || '').slice(0, 4000) });
-    if (orbView.busy !== was) { if (orbView.busy) orbView.shut = false; try { win.webContents.setBackgroundThrottling(!orbView.busy); } catch { /* closing */ } }      // a hidden window is slowed down by the system; not while SHERZ is talking or working
+    if (!trusted(e) || !d) return; const was = orbView.busy; Object.assign(orbView, { state: ['listening', 'thinking', 'speaking'].includes(d.state) ? d.state : 'idle', live: d.live === true, busy: d.busy === true, focus: d.focus === true });
+    if (orbView.busy !== was) { if (orbView.busy) { orbView.shut = false; if (Date.now() - orbView.lookedAt > 8000) orbView.looked = ''; } try { win.webContents.setBackgroundThrottling(!orbView.busy); } catch { /* closing */ } }      // a hidden window is slowed down by the system; not while SHERZ is talking or working
     paintOrb();
   });
   ipcMain.on('orb:ready', (e) => { if (orb && e.sender === orb.webContents && paintOrb.ready) paintOrb.ready(); });
-  ipcMain.on('orb:do', (e, what, text) => {
+  ipcMain.on('orb:do', (e, what) => {
     if (!orb || orb.isDestroyed() || e.sender !== orb.webContents) return;
-    if (what === 'card') { orbView.pinned = !orbView.pinned; if (!orbView.pinned) { orbView.shut = true; if (!settings.orbAlways && !orbView.busy) orbView.until = 0; } paintOrb(); }
-    else if (what === 'type') { orb.setFocusable(true); orb.setSkipTaskbar(true); orb.focus(); orb.webContents.focus(); }      // only when the person clicks into the text box does the orb take the keyboard
-    else if (what === 'say' && win && String(text || '').trim()) { orbView.pinned = true; win.webContents.send('native:orb-say', String(text).trim().slice(0, 4000)); }
-    else if (what === 'stop' && win) win.webContents.send('native:orb-stop');
-    else if (what === 'open') showWindow();
-    else if (what === 'close') { Object.assign(orbView, { pinned: false, until: 0, shut: true }); paintOrb(); }      // until the next thing SHERZ is asked
+    if (what === 'open') showWindow(); else if (what === 'menu') orbMenu();
   });
 }
 

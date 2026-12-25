@@ -24,7 +24,8 @@ import { loadProfileSummary, buildProfileSummaryBlock } from '../memory/profileS
 // lines 307-452 — moved to its own file so runExpertTurn.js can reuse the
 // exact same memory integration instead of a third copy of it).
 import { buildFullSystemContext } from './systemContext.js';
-import { withLanguage } from '../lib/locale.js';
+import { withLanguage, languageLocked } from '../lib/locale.js';
+import { languageFact } from '../lib/langDetect.js';
 import { languageFactForMessages } from '../lib/linkLang.js';   // same function, but a link in the message no longer hides the person's own words
 import { SELF_TAIL } from '../lib/selfVoice.js';   // persona: who is speaking, repeated after the history
 import { closeTurn, holdClosing, closureMode } from './turnClosure.js';   // whether a reply may end by asking: decided on the output, not in the prompt
@@ -224,7 +225,7 @@ async function handleContinueFromLast({ prisma, userId }) {
   };
 }
 
-export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null, voice = false, webContext = null, screen = null, control = false }) {
+export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null, voice = false, webContext = null, screen = null, control = false, langLock = false }) {
   console.log('🧠 SHERZ Brain called (Friend Mode + Deep Context)', {
     userId,
     msgCount: messages.length,
@@ -337,8 +338,10 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
   }
 
   // 6) Modelga boradigan messages
+  // chosen in the settings → that language only; live voice → recognition noise must not flip it; typed chat on "Auto" → the language of the message
+  const langNote = (langLock && languageLocked(lang)) || (voice ? languageFact(userText, { voice: true }) : languageFactForMessages(messages));
   const finalMessages = [
-    { role: 'system', content: withVoiceStyle([withLanguage(systemPrompt, lang), languageFactForMessages(messages)].filter(Boolean).join('\n\n'), voice) },
+    { role: 'system', content: withVoiceStyle([withLanguage(systemPrompt, lang, langLock), langNote].filter(Boolean).join('\n\n'), voice, langLock ? null : lang) },
     ...messages
       .filter((m) => m?.role === 'user' || m?.role === 'assistant')
       .map((m) => ({
@@ -361,7 +364,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     finalMessages.push({ role: 'system', content: SELF_TAIL });
     if (screen && !isTrivialGreeting) finalMessages.push({ role: 'system', content: lookPrompt(screen) });
     if (control && !isTrivialGreeting) finalMessages.push({ role: 'system', content: controlPrompt });
-    const _langTail = languageFactForMessages(messages);
+    const _langTail = langNote;
     if (_langTail) finalMessages.push({ role: 'system', content: _langTail });
   }
 
@@ -447,7 +450,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     if (screen === 'can' && asksToLook(content)) return { type: 'look', look: true, content: '' };      // nothing is saved: the same question comes back with a picture
     gate.end();
     const goal = control ? controlGoal(content) : null;
-    if (goal) content = withoutControl(content) || startPhrase(userText, lang);
+    if (goal) content = withoutControl(content) || startPhrase(userText, lang, langLock);
     content = closeTurn({ userText, messages: messages.slice(0, -1), text: content, mode: closure });
     if (useStream) { try { held.end(content); } catch (cbErr) { console.warn('⚠️ onToken callback error:', cbErr?.message || cbErr); } }
 

@@ -1,9 +1,10 @@
 'use strict';
 // SHERZ uses the mouse and keyboard in ONE window the person chose, and does nothing that was not shown and approved first. Every rule is enforced here on the computer; neither the chat page nor the server can skip one.
-//   • Every action is shown in SHERZ's own panel and marked on the screen, and runs only after the person clicks Allow there. Up to 5 harmless steps in a row are shown as one numbered list and
-//     approved together; sending, deleting, paying, installing… is always asked alone and needs a second click. The list ends early when the window moves, closes or opens something new.
+//   • One yes for one task: the first steps are shown in SHERZ's own panel and marked on the screen, and nothing happens before the person clicks Allow there or says "ha, davom et". Then the task runs to
+//     its end in that window, each step shown in the panel. What cannot be undone (paying, deleting, sending, publishing, installing…) is always asked alone and needs two clicks: a voice is not enough.
+//     A list of steps ends early when the window moves, closes or opens something new.
 //   • Only the chosen program: a click that would land on another program is refused, and typing stops if another program comes to the front.
-//   • Never in password managers, banking / payment or private windows, never in command lines and system tools, never into a password box.
+//   • Never in password managers, banking / payment or private windows, never in command lines and system tools, never into a password box, and never types passwords, codes or card numbers.
 //   • Stop (Ctrl+Alt+S, the panel, the tray) works at once and without internet. Moving the mouse while SHERZ is acting stops it too.
 // Kept free of Electron imports so it can be tested with plain Node.
 const fs = require('node:fs');
@@ -23,26 +24,41 @@ function offLimits(w, ownPids = []) {
   return SYSTEM_EXE.test(exeOf(w)) || SYSTEM_CLASS.test(w.cls) ? 'system' : null;
 }
 
-const RISKY = /\b(send|submit|post|publish|share|delete|remove|erase|format|reset|buy|pay|order|purchase|subscribe|install|uninstall|update|confirm|accept|agree|sign|transfer|save|overwrite|replace|close|quit|exit|log ?out|sign ?out)\b|yubor|jo[‘’'ʻ`]?nat|o[‘’'ʻ`]?chir|sotib|to[‘’'ʻ`]?la|o[‘’'ʻ`]?rnat|tasdiq|saqla|yop|chiqish|отправ|опублик|удал|стер|купить|оплат|заказ|установ|подтверд|соглас|сохран|замен|закры|выйти|выход/iu;
+// what cannot be taken back
+const RISKY = /\b(send|submit|post|publish|share|delete|remove|erase|wipe|format (?:disk|drive|usb)|reset|empty (?:trash|recycle|bin)|overwrite|buy|pay|order|purchase|checkout|subscribe|transfer|donate|install|uninstall|confirm|sign(?![ -]?(?:in|up|out)))\b|yubor|jo[‘’'ʻ`]?nat|o[‘’'ʻ`]?chir|sotib|to[‘’'ʻ`]?la|buyurtma|o[‘’'ʻ`]?rnat|tasdiq|отправ|опублик|удал|стер|очист|перезапис|купить|оплат|заказ|перев(?:ести|од средств)|установ|подтверд|подпис/iu;
+// here Enter sends what was written to other people
+const CHAT = /telegram|whatsapp|discord|slack|teams|skype|viber|signal|outlook|thunderbird|messenger|instagram|facebook|linkedin|gmail|\bmail\b|почта|\bchat\b|\bчат\b|\bdirect\b/iu;
+const SECRET = /passw|парол|\bparol|\bpin\b|\bcvv|\bcvc|\botp\b|2fa|one[- ]time|verification code|код подтвержд|tasdiqlash kodi|card number|номер карты|karta raqam/iu;
+const cardLike = (t) => (String(t).match(/\d(?:[ -]?\d){12,18}/g) || []).some((m) => { const d = m.replace(/\D/g, ''); let n = 0; for (let i = 0; i < d.length; i++) { let x = +d[d.length - 1 - i]; if (i % 2 && (x *= 2) > 9) x -= 9; n += x; } return n % 10 === 0; });
+// what the person says while SHERZ asks. Every word must belong to a yes ("Ha, davom et"), so that a sentence that only contains one is never a yes. The same words as in lib/controlStep.js.
+const YES = new Set('ha xa haa mayli xop davom tasdiqlayman tasdiqladim roziman ruxsat boshla boshlang boshlayver bajar bajaring bajaraver qilaver ok okay yes yeah yep sure continue proceed approve approved confirm confirmed да давай продолжай продолжайте подтверждаю разрешаю согласен хорошо ок делай выполняй начинай ҳа майли'.split(' ')), SOFT = new Set('et eting ettir ettiring etaver beraman iltimos sherz sherzz шерз endi men shuni hammasini albatta qil go ahead do it all please и все всё это конечно пожалуйста'.split(' '));
+const NO = new Set('yoq kerakmas bekor qilma qilmang no nope dont cancel нет отмена отмени ненадо йўқ'.split(' ')), HALT = new Set('toxta toxtat toxtang toxtating stop halt стоп остановись остановить хватит тўхта'.split(' '));
+/** → 'yes' | 'no' | 'stop' | null (something else was said) */
+function spokenAnswer(text) {
+  const w = String(text || '').toLowerCase().replace(/[‘’'ʻʼ`]/g, '').split(/[^\p{L}\p{N}]+/u).filter(Boolean); if (!w.length || w.length > 7) return null;
+  if (w.some((x) => HALT.has(x))) return 'stop'; if (w.some((x) => NO.has(x))) return 'no';
+  return w.every((x) => YES.has(x) || SOFT.has(x)) && (w.some((x) => YES.has(x)) || /\b(go ahead|do it)\b/.test(w.join(' '))) ? 'yes' : null;
+}
 /** two small pictures of the same window: nothing but a blinking cursor changed? */
 function same(a, b) { if (!a || !b || a.length !== b.length) return false; let n = 0; for (let i = 0; i < a.length; i += 4) if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) n++; return n <= a.length / 4 * 0.006; }
 const one = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const BLOCKED = [['ctrl', 'escape'], ['ctrl', 'shift', 'escape'], ['alt', 'tab'], ['alt', 'escape'], ['alt', 'space'], ['ctrl', 'alt', 'delete']];      // they leave the chosen window
 /** the server's action → a clean one, or null. x and y are 0…1000 across the picture. */
-function cleanAction(a) {
+function cleanAction(a, where = '') {
   if (!a || typeof a !== 'object') return null;
   const base = { type: a.type, say: one(a.say, 200), label: one(a.label, 80), risky: a.risky === true }, at = () => { const x = Number(a.x), y = Number(a.y); return a.x != null && a.y != null && x >= 0 && x <= 1000 && y >= 0 && y <= 1000 ? { x, y } : null; };
   let r = null;
   if (['click', 'double_click', 'right_click', 'move'].includes(a.type)) { const p = at(); r = p && { ...base, ...p }; }
   else if (a.type === 'scroll') { const p = at(), n = Math.round(Number(a.amount)); r = p && n && Math.abs(n) <= 10 ? { ...base, ...p, amount: n } : null; }
-  else if (a.type === 'type') { const text = String(a.text == null ? '' : a.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ''); r = text && text.length <= MAX_TEXT ? { ...base, text } : null; }
+  else if (a.type === 'type') { const text = String(a.text == null ? '' : a.text).replace(/\r\n?/g, '\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ''); r = text && text.length <= MAX_TEXT && !SECRET.test(base.label) && !cardLike(text) ? { ...base, text } : null; }
   else if (a.type === 'keys') { const k = Array.isArray(a.keys) ? a.keys.map((x) => String(x).toLowerCase()) : []; const mods = k.filter((x) => ['ctrl', 'shift', 'alt'].includes(x)); r = k.length && k.length <= 4 && new Set(k).size === k.length && k.every((x) => KEYS.has(x)) && k.length - mods.length === 1 && !BLOCKED.some((b) => b.length === k.length && b.every((x) => k.includes(x))) ? { ...base, keys: [...mods, k.find((x) => !mods.includes(x))] } : null; }
   if (!r) return null;
-  if (RISKY.test(r.label) || RISKY.test(r.say) || (r.text && /\n/.test(r.text)) || (r.keys && (r.keys.includes('enter') || r.keys.includes('delete') || (r.keys.length > 1 && /^(ctrl|alt)$/.test(r.keys[0]) && /^(w|q|s|enter|f4|d)$/.test(r.keys[r.keys.length - 1]))))) r.risky = true;
+  const k = r.keys || [], sends = CHAT.test(where);
+  if (RISKY.test(r.label) || RISKY.test(r.say) || (sends && ((r.text && /\n/.test(r.text)) || k.includes('enter'))) || (k.includes('enter') && k.includes('ctrl')) || (k.includes('delete') && k.includes('shift'))) r.risky = true;
   return r;
 }
 
-function createControl({ dir, input, grab, pickWindow, ask, mark = () => {}, makeRoom = () => {}, ownPids = () => [], enabled = () => true, armStop = () => true, onChange = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+function createControl({ dir, input, grab, pickWindow, ask, mark = () => {}, makeRoom = () => {}, onStep = () => {}, ownPids = () => [], enabled = () => true, armStop = () => true, onChange = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   const logFile = path.join(dir, 'control.log'); let s = null, opening = false;
   const log = (line) => { try { fs.mkdirSync(dir, { recursive: true }); if (fs.existsSync(logFile) && fs.statSync(logFile).size > LOG_MAX) fs.renameSync(logFile, logFile + '.old'); fs.appendFileSync(logFile, `${new Date(now()).toISOString()}  ${line}\n`); } catch { /* the log is a convenience */ } };
   class Stop extends Error { constructor(why) { super(why); this.why = why; } }
@@ -100,13 +116,13 @@ function createControl({ dir, input, grab, pickWindow, ask, mark = () => {}, mak
     alive(me); target(me); const out = []; let at = 0;
     try {
       const places = group.filter((a) => 'x' in a).map((a) => point(me, a));
-      if (places.length) { await front(me); steady(me); makeRoom(places); places.forEach((p) => pointOk(me, p)); mark(places); } else mark(null);
-      const answer = await new Promise((resolve) => { const timer = setTimeout(() => resolve('late'), ASK_MS); me.cancelAsk = () => { clearTimeout(timer); resolve('stop'); }; Promise.resolve(ask({ steps: group, step: me.steps + 1, name: me.name })).then((x) => { clearTimeout(timer); resolve(x); }, () => resolve('stop')); });
+      if (places.length) { await front(me); steady(me); makeRoom(places); places.forEach((p) => pointOk(me, p)); if (!me.trusted || group[0].risky) mark(places); } else mark(null);
+      const free = me.trusted && !group[0].risky, answer = free ? 'yes' : await new Promise((resolve) => { const timer = setTimeout(() => resolve('late'), ASK_MS); me.cancelAsk = () => { clearTimeout(timer); resolve('stop'); }; Promise.resolve(ask({ steps: group, once: !group[0].risky, step: me.steps + 1, name: me.name })).then((x) => { clearTimeout(timer); resolve(x); }, () => resolve('stop')); });
       me.cancelAsk = null; mark(null); alive(me);
       if (answer === 'stop' || answer === 'late') { stop(answer === 'late' ? 'time' : 'stopped'); throw new Stop(me.ended); }
       if (answer !== 'yes') { const no = answer === 'wrong' ? 'wrong_place' : 'refused'; log(`${no}  ${group.map(words).join('  +  ')}`); return [no]; }
-      if (group.length > 1) log(`approved  ${group.length} steps`);
-      for (; at < group.length; at++) { me.steps++; await run(me, group[at], at); log(`done  ${words(group[at])}`); out.push('done'); }
+      if (!free && !group[0].risky) { me.trusted = true; log('approved  this task'); }
+      for (; at < group.length; at++) { me.steps++; onStep(group[at], me.name); await run(me, group[at], at); log(`done  ${words(group[at])}`); out.push('done'); }
     } catch (e) { if (e instanceof Stop) throw e; input().releaseAll(); out.push('failed: ' + e.message); log(`failed  ${words(group[at])}  (${e.message})`); }
     return out;
   }
@@ -120,8 +136,8 @@ function createControl({ dir, input, grab, pickWindow, ask, mark = () => {}, mak
       if (!enabled()) return { ok: false, error: 'off' }; if (s || opening) return { ok: false, error: 'busy' };
       opening = true;
       try {
-        const hwnd = await pickWindow((h) => !offLimits(input().window(h), ownPids())); if (!hwnd) return { ok: false, error: 'canceled' };
-        const w = input().window(hwnd), bad = offLimits(w, ownPids()); if (bad) return { ok: false, error: bad };
+        const hwnd = await pickWindow((h) => !offLimits(input().window(h), ownPids()), one(goal, 600)); if (!hwnd) return { ok: false, error: 'canceled' };
+        const w = input().window(hwnd), bad = offLimits(w, ownPids()); if (bad) { log(`refused  ${bad}`); return { ok: false, error: bad }; }
         const me = { hwnd, pid: w.pid, name: one(w.title, 80), goal: one(goal, 300), steps: 0, since: now(), rect: null };
         if (!armStop(() => stop('stopped'))) return { ok: false, error: 'nostop' };                      // no emergency key → no control
         s = me; log(`started  window: ${me.name}  (${exeOf(w)})`); onChange({ active: true, name: me.name, goal: me.goal });
@@ -136,7 +152,7 @@ function createControl({ dir, input, grab, pickWindow, ask, mark = () => {}, mak
       const me = s; if (!me || me.busy) return { ok: false, stopped: 'stopped' };
       me.busy = true;
       try {
-        const list = (Array.isArray(raw) ? raw.slice(0, MAX_LIST) : [raw]).map(cleanAction), results = [];
+        const raws = (Array.isArray(raw) ? raw.slice(0, MAX_LIST) : [raw]), where = `${me.name} ${exeOf(target(me))} ${target(me).title}`, list = raws.map((a) => cleanAction(a, where)), results = [];
         for (let i = 0; i < list.length;) {
           if (!list[i]) { results.push('failed: this action is not allowed'); break; }
           const group = [list[i]]; while (!list[i].risky && list[i + group.length] && !list[i + group.length].risky) group.push(list[i + group.length]);      // a risky step is always asked alone
@@ -150,4 +166,4 @@ function createControl({ dir, input, grab, pickWindow, ask, mark = () => {}, mak
     end(why) { stop(why === 'finished' ? 'finished' : 'stopped'); },
   };
 }
-module.exports = { createControl, cleanAction, offLimits };
+module.exports = { createControl, cleanAction, offLimits, spokenAnswer };

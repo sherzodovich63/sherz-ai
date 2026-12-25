@@ -20,13 +20,14 @@ contextBridge.exposeInMainWorld('SherzNativeHost', {
   helperDisconnect: () => ipcRenderer.invoke('native:helper-disconnect'),
   onHelperChanged: (cb) => once('native:helper-changed', cb),
   onOpenHelper: (cb) => once('native:open-helper', cb),                        // chosen in the tray menu
-  screenLook: () => ipcRenderer.invoke('native:screen-look'),                  // opens the app's own window picker; gives back only the one picture the person chose
+  screenLook: (o) => ipcRenderer.invoke('native:screen-look', { manual: !!(o && o.manual), text: String((o && o.text) || '') }),      // one picture of the window in front (manual: the person picks); the page never learns its name
   controlStart: (goal) => ipcRenderer.invoke('native:control-start', String(goal || '').slice(0, 600)),      // the person picks a window; gives back its picture
   controlAct: (action) => ipcRenderer.invoke('native:control-act', action),    // only a suggestion: shown and approved in the app's own panel, which this page cannot reach
   controlZoom: (x, y) => ipcRenderer.invoke('native:control-zoom', x, y),      // the same picture, closer, around one place of the chosen window
+  onControlAsk: (cb) => once('native:control-ask', cb),                        // SHERZ waits for a yes: say it aloud too
+  controlVoice: (text) => ipcRenderer.invoke('native:control-voice', String(text || '').slice(0, 200)),      // what the person answered; the app decides whether it is a yes
   controlEnd: (why) => ipcRenderer.invoke('native:control-end', String(why || '')),
   orb: (d) => ipcRenderer.send('native:orb', d),                               // what SHERZ is doing now, for the orb in the corner of the screen
-  onOrbSay: (cb) => once('native:orb-say', cb),                                // the person typed something in the orb
   onOrbStop: (cb) => once('native:orb-stop', cb),
   ready: () => ipcRenderer.send('native:ready'),          // the page is up: deliver anything that arrived early
 });
