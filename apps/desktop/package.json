@@ -20,8 +20,7 @@
     "debug": "electron . --sherz-debug"
   },
   "dependencies": {
-    "electron-updater": "^6.8.11",
-    "sherz-ai": "file:../.."
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
     "electron": "^45.8.2",

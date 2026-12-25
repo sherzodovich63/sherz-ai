@@ -7,7 +7,7 @@
   "scripts": {
     "doctor": "node scripts/doctor.mjs",
     "sync": "node scripts/sync-web.mjs",
-    "setup": "npm install --prefix desktop && npm install --prefix mobile",
+    "setup": "cd desktop && npm install && cd ../mobile && npm install",
     "desktop:dev": "npm run sync && npm start --prefix desktop",
     "build:exe": "npm run sync && npm run build:exe --prefix desktop",
     "release:win": "npm run sync && npm run release:win --prefix desktop",

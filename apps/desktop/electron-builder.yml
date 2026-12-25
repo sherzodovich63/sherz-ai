@@ -4,6 +4,8 @@ productName: SHERZ
 copyright: SHERZ AI
 directories: { output: dist, buildResources: build }
 files: [ "src/**/*", "package.json" ]
+beforePack: scripts/check-pack.cjs                 # stops the build if private files would be packed
+afterPack: scripts/check-pack.cjs
 extraResources:
   - { from: "../www", to: "www" }          # the web app (made by `npm run sync`)
 protocols: [ { name: SHERZ, schemes: [ sherz ] } ]    # sherz://  → used to come back from Google sign-in
