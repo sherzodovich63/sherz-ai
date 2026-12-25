@@ -32,7 +32,7 @@
 
 import fetch from 'node-fetch';
 import { azureConfig, azureSpeak } from '../lib/azureTts.js';   // backup voice
-import { elevenFetch, elevenLang } from '../lib/voice/tts.js';
+import { elevenFetch, elevenLang, liveSpoke } from '../lib/voice/tts.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIG LOADERS
@@ -274,7 +274,7 @@ async function callElevenLabs(text, opts = {}) {
   const timer = setTimeout(() => ac.abort(), EL_TIMEOUT_MS());                // only waits for the response HEADERS; the audio itself may stream longer
   let response;
   try { response = await elevenFetch({
-    baseUrl: EL_BASE(), apiKey: c.apiKey, voiceId, model, text, lang: opts.lang || elevenLang(text), format: c.outputFormat, query: newer ? '' : '&optimize_streaming_latency=3',
+    baseUrl: EL_BASE(), apiKey: c.apiKey, voiceId, model, text, lang: opts.lang || elevenLang(text, '', opts.lock), format: c.outputFormat, query: newer ? '' : '&optimize_streaming_latency=3',
     headers: { 'Accept': 'audio/mpeg' }, signal: ac.signal, fetchImpl: fetch,
     settings: {
       stability:         opts.stability        ?? c.stability,
@@ -531,7 +531,7 @@ export async function pingElevenLabs() {
     azure:      { configured: !!az },
     openai:     { configured: !!oai, model: oai?.model, voice: oai?.voice },
     lastSpoken: _lastSpeaker || 'nothing since the last start',                 // which service, model and voice really spoke the last sentence
-    liveVoice:  { mode: process.env.VOICE_TTS || 'same as chat', model: process.env.VOICE_TTS_MODEL || el?.model },
+    liveVoice:  { mode: process.env.VOICE_TTS || 'same as chat', model: process.env.VOICE_TTS_MODEL || el?.model, cloneModel: process.env.VOICE_CLONE_MODEL || 'same as chat', lastSpoken: liveSpoke.who || 'nothing since the last start' },
   };
 
   if (el) {

@@ -51,6 +51,7 @@ const TTSSchema = z.object({
   // Optional per-request voice overrides (all have .env defaults)
   voiceId:        z.string().optional(),
   model:          z.string().optional(),
+  lock:           z.enum(['uz', 'ru', 'en']).optional(),      // the language chosen in the settings
   lang:           z.enum(['uz', 'ru', 'en']).optional(),      // language of the text, when the caller knows it
   stability:      z.number().min(0).max(1).optional(),
   similarityBoost:z.number().min(0).max(1).optional(),

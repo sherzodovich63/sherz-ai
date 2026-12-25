@@ -15,7 +15,7 @@ import { PrismaClient } from '@prisma/client';
 import cron from 'node-cron';
 
 import registerMvpEndpoints from './mvp_endpoints.js';
-import { langFromBody } from './lib/locale.js';
+import { langFromBody, langLocked } from './lib/locale.js';
 import { apiLimiter } from './middleware/limits.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import { authRequired, optionalAuth } from './middleware/auth.js';
@@ -63,8 +63,8 @@ import { accountRouter } from './routes/account.js';
 import { initSecurity, isSessionRevoked } from './lib/security.js';
 import { ttsRouter, setVoiceResolver } from './routes/tts.js';
 import { attachVoiceGateway } from './lib/voice/gateway.js';   // voice-gateway
-import { screenMode, pointsAtSomething } from './lib/screenAsk.js';   // SHERZ asks to see the screen when it needs to
-import { controlRoute } from './lib/controlStep.js';   // mouse and keyboard in one window: the next step (each one is approved in the desktop app)
+import { screenMode, pointsAtSomething, isOldStart } from './lib/screenAsk.js';   // SHERZ asks to see the screen when it needs to
+import { controlRoute, controlDoneRoute } from './lib/controlStep.js';   // mouse and keyboard in one window: the next step (each one is approved in the desktop app)
 import { voiceCloneRouter } from './routes/voiceClone.js';   // voice-clone
 import { createVoiceCloneService, prismaVoiceCloneStore } from './lib/voiceClone/service.js';   // voice-clone
 import { createElevenVoices } from './lib/voiceClone/eleven.js';   // voice-clone
@@ -1869,7 +1869,7 @@ async function docFollowUpFor(userId, clean, conversationId) {
 }
 
 const __guestKnown = new Set();   // people whose user row is known to exist (no database check per turn)
-async function runBrainFlow(userId, clean, image, { onToken, expertMode = false, conversationId, conversation, docRequest = null, lang = null, voice = false, screen = null, control = false } = {}) {
+async function runBrainFlow(userId, clean, image, { onToken, expertMode = false, conversationId, conversation, docRequest = null, lang = null, voice = false, screen = null, control = false, langLock = false } = {}) {
     const __flowStart = Date.now();   // search-qa-fix3: lets the retry skip itself when the turn is already slow
   image = normalizeImage(image);   // null unless it is a genuine jpeg/png/webp/gif data URL within the size limit
   console.log(`[brain.llm] No specialist matched for userId=${userId}, routing to GPT brain`);
@@ -1896,6 +1896,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
       console.warn('[brain.llm] history load failed (non-fatal):', histErr.message);
     }
 
+    history = history.filter((m) => !isOldStart(m));
     const messages = [
       ...history,
       { role: 'user', content: clean || (image ? (image.meta && image.meta.kind === 'video' ? VIDEO_ONLY_PROMPT : IMAGE_ONLY_PROMPT) : clean) },
@@ -1922,10 +1923,11 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     const directWeb = directAnswerFromWeb(webContext);   // a finished answer written from the search results → that is the reply
     if (directWeb && typeof onToken === 'function') { try { onToken(directWeb); } catch { /* ignore */ } }
     const brainResult = directWeb ? { content: directWeb } : expertMode
-      ? await runExpertTurn({ userId, messages, prisma, image: Array.isArray(image) ? image[0] : (image ?? null), onToken, webContext, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
-      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, voice, screen: image ? null : screen, control });
+      ? await runExpertTurn({ userId, messages, prisma, image: Array.isArray(image) ? image[0] : (image ?? null), onToken, webContext, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest, lang, langLock })
+      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, langLock, voice, screen: image ? null : screen, control });
     if (brainResult?.control) console.log('[control] asked for by user ' + userId);
     if (brainResult?.look) return { said: '', look: true, conversationId };
+    if (brainResult?.control) return { said: brainResult.content || '', control: brainResult.control, conversationId };      // not saved yet: the desktop app sends what really happened (/api/control/done)
 
     let said = brainResult?.content || brainResult?.said || null;
     if (said && !directWeb && !webContext && !expertMode && !image && Date.now() - __flowStart < 22000 && looksUnsure(said) && (isFactQuestion(clean) || wantsWebLookup(clean))) {   // search-qa: the answer admits it lacks the facts → look it up and answer from the results
@@ -2025,7 +2027,7 @@ app.post('/handle-intent', apiLimiter, isProd ? authRequired : optionalAuth, asy
   // ── brain.llm: true LLM fallback — runs when NO specialist skill matched ──
   // This is the SHERZ GPT-4 brain. It has full memory context and emotion
   // awareness. It runs for all conversational input that specialists don't handle.
-  const { said } = await runBrainFlow(userId, clean, req.body?.image, { lang: langFromBody(req.body) });
+  const { said } = await runBrainFlow(userId, clean, req.body?.image, { lang: langFromBody(req.body), langLock: langLocked(req.body) });
   return res.json({ ok: true, said });
 });
 
@@ -2326,7 +2328,7 @@ app.post('/api/chat', chatImage, async (req, res) => {
         // saving), so without this it was never persisted at all.
         await persistSkillTurn(userId, clean, said, conversationId);
       } else {
-        const bf = await runBrainFlow(userId, clean, req.body?.image, { conversationId, conversation, docRequest, lang: langFromBody(req.body), expertMode: !!docRequest || wantsDocFile(clean) });
+        const bf = await runBrainFlow(userId, clean, req.body?.image, { conversationId, conversation, docRequest, lang: langFromBody(req.body), langLock: langLocked(req.body), expertMode: !!docRequest || wantsDocFile(clean) });
         said = bf.said; plans = bf.plans || []; consents = bf.consents || [];
       }
     }
@@ -2433,6 +2435,8 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
         conversationId,
         conversation,
         docRequest,
+        lang: langLocked(req.body) ? langFromBody(req.body) : null,    // only when the language is locked; the website works as before
+        langLock: langLocked(req.body),
         screen: screenMode(req.body),
         control: String(req.body?.canControl) === 'true',
       }),
@@ -2475,7 +2479,7 @@ app.post('/api/ask', async (req, res) => {
     } else {
       noteUserReplyForProactive(userId, clean);
       const skillResult = await runSkillCandidates(clean, lower, userId);
-      said = skillResult ? skillResult.said : (await runBrainFlow(userId, clean, req.body?.image, { lang: langFromBody(req.body) })).said
+      said = skillResult ? skillResult.said : (await runBrainFlow(userId, clean, req.body?.image, { lang: langFromBody(req.body), langLock: langLocked(req.body) })).said
     }
 
     res.json({ ok: true, said });
@@ -2857,8 +2861,9 @@ app.post('/api/voice-screen', chatImage, (req, res) => {   // live voice: the pi
 });
 
 app.post('/api/control/step', chatImage, controlRoute({ openai, isScreenPicture, isHalted: () => killSwitch.isEngaged('expert'), isProd }));
+app.post('/api/control/done', controlDoneRoute({ isProd, save: (t) => saveTurn(prisma, t) }));      // the task and its real result become part of the conversation
 
-async function voiceRunTurn({ userId, text, conversationId, lang, onToken, screen = null, image = null, control = false }) {
+async function voiceRunTurn({ userId, text, conversationId, lang, langLock = false, onToken, screen = null, image = null, control = false }) {
   return runWithTiming(async (tm) => {
     try {
       const clean = String(text || '').trim();
@@ -2876,7 +2881,7 @@ async function voiceRunTurn({ userId, text, conversationId, lang, onToken, scree
         return { said: skillResult.said, conversationId: convId };
       }
       markTiming('flow_start');
-      const r = await runBrainFlow(userId, clean, image, { onToken, expertMode: false, conversationId: convId, conversation, lang: lang || null, voice: true, screen, control });
+      const r = await runBrainFlow(userId, clean, image, { onToken, expertMode: false, conversationId: convId, conversation, lang: lang || null, voice: true, langLock, screen, control });
       return { said: r.said, look: !!r.look, control: r.control || null, conversationId: convId };
     } finally {
       console.log('[voice-timing] ' + timingLine(tm));
