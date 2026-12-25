@@ -63,6 +63,8 @@ import { accountRouter } from './routes/account.js';
 import { initSecurity, isSessionRevoked } from './lib/security.js';
 import { ttsRouter, setVoiceResolver } from './routes/tts.js';
 import { attachVoiceGateway } from './lib/voice/gateway.js';   // voice-gateway
+import { screenMode, pointsAtSomething } from './lib/screenAsk.js';   // SHERZ asks to see the screen when it needs to
+import { controlRoute } from './lib/controlStep.js';   // mouse and keyboard in one window: the next step (each one is approved in the desktop app)
 import { voiceCloneRouter } from './routes/voiceClone.js';   // voice-clone
 import { createVoiceCloneService, prismaVoiceCloneStore } from './lib/voiceClone/service.js';   // voice-clone
 import { createElevenVoices } from './lib/voiceClone/eleven.js';   // voice-clone
@@ -1867,7 +1869,7 @@ async function docFollowUpFor(userId, clean, conversationId) {
 }
 
 const __guestKnown = new Set();   // people whose user row is known to exist (no database check per turn)
-async function runBrainFlow(userId, clean, image, { onToken, expertMode = false, conversationId, conversation, docRequest = null, lang = null, voice = false } = {}) {
+async function runBrainFlow(userId, clean, image, { onToken, expertMode = false, conversationId, conversation, docRequest = null, lang = null, voice = false, screen = null, control = false } = {}) {
     const __flowStart = Date.now();   // search-qa-fix3: lets the retry skip itself when the turn is already slow
   image = normalizeImage(image);   // null unless it is a genuine jpeg/png/webp/gif data URL within the size limit
   console.log(`[brain.llm] No specialist matched for userId=${userId}, routing to GPT brain`);
@@ -1911,7 +1913,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     }
     // Web lookup: does nothing unless the message asks for one (google / search / find / qidir / найди …). Never throws; never identifies a person from a face.
     let webContext = null;
-    try { if (!isScreenPicture(image)) webContext = await withFallbackTimeout(runWebLookup({ userId, text: clean, image, history, openai }), 15000, null); }   // a picture of the person's screen never goes to a search service and is not remembered for later
+    try { if (!isScreenPicture(image) && !(screen === 'can' && pointsAtSomething(clean) && !wantsWebLookup(clean))) webContext = await withFallbackTimeout(runWebLookup({ userId, text: clean, image, history, openai }), 15000, null); }   // a picture of the person's screen never goes to a search service and is not remembered for later
     catch (webErr) { console.warn('[web] lookup skipped:', webErr?.message || webErr); }
     // ✅ NEW: Expert Mode branches to runExpertTurn() here — everything
     // above (history load) and below (persistence, ActivitySignal, memory
@@ -1921,7 +1923,9 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
     if (directWeb && typeof onToken === 'function') { try { onToken(directWeb); } catch { /* ignore */ } }
     const brainResult = directWeb ? { content: directWeb } : expertMode
       ? await runExpertTurn({ userId, messages, prisma, image: Array.isArray(image) ? image[0] : (image ?? null), onToken, webContext, workMode, agentGate, helperHub, trust, runs: agentRuns, consent: agentConsent, autonomy: agentAutonomy, conventions, maxToolHops: 8, conversationId: conv ? conv.id : (conversationId || null), docRequest })
-      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, voice });
+      : await runBrain({ userId, messages, prisma, image: image ?? null, onToken, webContext, workMode, lang, voice, screen: image ? null : screen, control });
+    if (brainResult?.control) console.log('[control] asked for by user ' + userId);
+    if (brainResult?.look) return { said: '', look: true, conversationId };
 
     let said = brainResult?.content || brainResult?.said || null;
     if (said && !directWeb && !webContext && !expertMode && !image && Date.now() - __flowStart < 22000 && looksUnsure(said) && (isFactQuestion(clean) || wantsWebLookup(clean))) {   // search-qa: the answer admits it lacks the facts → look it up and answer from the results
@@ -1980,7 +1984,7 @@ async function runBrainFlow(userId, clean, image, { onToken, expertMode = false,
 
     learnSkillHit('brain.llm', true);
     await logSkillFact(userId, 'brain.llm', true);
-    return { said, plans: brainResult?.plans || [], consents: brainResult?.consents || [] };   // plans = Approval-Gate proposals waiting for the user
+    return { said, control: brainResult?.control || null, plans: brainResult?.plans || [], consents: brainResult?.consents || [] };   // plans = Approval-Gate proposals waiting for the user
 
   } catch (brainErr) {
     console.error('[brain.llm] runBrain threw:', brainErr);
@@ -2422,13 +2426,15 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
     if (__deepTurn && !closed && process.env.SHERZ_DEPTH_STATUS !== '0') send('status', { state: 'thinking', level: 'deep' });   // client may show a 'thinking' state
     const brainTimeoutMs = (expertMode || workModeFor(conversation) || __deepTurn) ? 90000 : (Number(process.env.SHERZ_CHAT_TIMEOUT_MS) || 40000);   // search-qa-fix3: a lookup + retry needs more than 25 s on a slow model call
 
-    const { said, plans, consents } = await withFallbackTimeout(
+    const { said, plans, consents, look, control } = await withFallbackTimeout(
       runBrainFlow(userId, clean, req.body?.image, {
         onToken: (delta) => { if (!closed) send('chunk', { delta }); },
         expertMode,
         conversationId,
         conversation,
         docRequest,
+        screen: screenMode(req.body),
+        control: String(req.body?.canControl) === 'true',
       }),
       brainTimeoutMs,
       { said: sysMsg('slow', String(req.body?.message || req.body?.text || ''), langFromBody(req.body)) }
@@ -2437,7 +2443,7 @@ app.post('/api/chat-stream', chatImage, async (req, res) => {
     console.log(`[chat-stream] reply ready (${String(said || '').length} chars)${req.body?.image ? ' [image turn]' : ''}`);
     for (const p of (plans || [])) if (!closed) send('plan', p);   // Approve / Reject card in the chat
     for (const c of (consents || [])) if (!closed) send('consent', c);   // "May SHERZ read this folder?" card
-    if (!closed) send('done', { text: said, conversationId });
+    if (!closed) send('done', { text: said, conversationId, ...(look ? { look: true } : {}), ...(control ? { control } : {}) });
 
   } catch (e) {
     console.error('/api/chat-stream error:', e);
@@ -2841,7 +2847,18 @@ async function voiceWarm({ userId, conversationId }) {
   try { await Promise.all([voicePrepare(userId, conversationId), prisma.$queryRaw`SELECT 1`]); } catch { /* the turn will retry */ }
 }
 
-async function voiceRunTurn({ userId, text, conversationId, lang, onToken }) {
+let voiceGate = null;
+app.post('/api/voice-screen', chatImage, (req, res) => {   // live voice: the picture SHERZ asked for (too big for the voice socket). Used once for the waiting question, never stored.
+  const uid = req.user?.id || (!isProd ? String(req.body?.userId || 'u1') : null);
+  if (!uid) return res.status(401).json({ ok: false, error: 'login required' });
+  const image = normalizeImage(req.body?.image);
+  if (!isScreenPicture(image)) return res.status(400).json({ ok: false, error: 'no picture' });
+  return res.json({ ok: !!voiceGate?.screen(uid, image) });
+});
+
+app.post('/api/control/step', chatImage, controlRoute({ openai, isScreenPicture, isHalted: () => killSwitch.isEngaged('expert'), isProd }));
+
+async function voiceRunTurn({ userId, text, conversationId, lang, onToken, screen = null, image = null, control = false }) {
   return runWithTiming(async (tm) => {
     try {
       const clean = String(text || '').trim();
@@ -2851,7 +2868,7 @@ async function voiceRunTurn({ userId, text, conversationId, lang, onToken }) {
       catch (convErr) { console.warn('[voice] conversation resolve failed (non-fatal):', convErr.message); }
       markTiming('conv_ready');
       noteUserReplyForProactive(userId, clean);
-      const skillResult = await runSkillCandidates(clean, lower, userId);
+      const skillResult = image ? null : await runSkillCandidates(clean, lower, userId);
       markTiming('skills_done');
       if (skillResult) {
         onToken(skillResult.said);
@@ -2859,8 +2876,8 @@ async function voiceRunTurn({ userId, text, conversationId, lang, onToken }) {
         return { said: skillResult.said, conversationId: convId };
       }
       markTiming('flow_start');
-      const r = await runBrainFlow(userId, clean, null, { onToken, expertMode: false, conversationId: convId, conversation, lang: lang || null, voice: true });
-      return { said: r.said, conversationId: convId };
+      const r = await runBrainFlow(userId, clean, image, { onToken, expertMode: false, conversationId: convId, conversation, lang: lang || null, voice: true, screen, control });
+      return { said: r.said, look: !!r.look, control: r.control || null, conversationId: convId };
     } finally {
       console.log('[voice-timing] ' + timingLine(tm));
     }
@@ -2914,7 +2931,7 @@ const PORT = process.env.PORT || 3000;
     console.warn('Prisma connect warning:', err?.message || err);
   } finally {
     const voiceHttpServer = app.listen(PORT, '0.0.0.0', () => {
-      attachVoiceGateway(voiceHttpServer, { verifyToken: voiceVerifyToken, runTurn: voiceRunTurn, onInterrupted: voiceOnInterrupted, warm: voiceWarm, getVoice: (uid) => voiceClone.voiceFor(uid), getVocab: (uid) => (typeof sttVocab === 'function' ? sttVocab(uid) : '') });  // voice-gateway
+      voiceGate = attachVoiceGateway(voiceHttpServer, { verifyToken: voiceVerifyToken, runTurn: voiceRunTurn, onInterrupted: voiceOnInterrupted, warm: voiceWarm, getVoice: (uid) => voiceClone.voiceFor(uid), getVocab: (uid) => (typeof sttVocab === 'function' ? sttVocab(uid) : '') });  // voice-gateway
       console.log(
         `SHERZ server running: http://localhost:${PORT} (${isProd ? 'prod' : 'dev'})`
       );

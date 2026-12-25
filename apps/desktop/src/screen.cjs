@@ -16,8 +16,11 @@ const PRIVATE = [
 const isPrivate = (title) => PRIVATE.some((r) => r.test(String(title || '')));
 const SMALL = { width: 320, height: 200 }, BIG = { width: 1600, height: 1600 }, LOG_MAX = 128 * 1024;
 
-function createScreen({ dir, getSources, ownIds = () => [], openPicker, hideOwn = async () => () => {}, enabled = () => true, now = () => new Date() }) {
-  const logFile = path.join(dir, 'screen.log'); let busy = false;
+function createScreen({ dir, getSources, ownIds = () => [], openPicker, hideOwn = async () => () => {}, enabled = () => true, onChange = () => {}, now = () => new Date(), keepMs = 10 * 60000 }) {
+  const logFile = path.join(dir, 'screen.log'); let busy = false, kept = null, keptTimer = null;        // kept = the window the person ticked "for 10 minutes"
+  function forget() { clearTimeout(keptTimer); if (kept) { kept = null; onChange(); } }
+  function keep(item) { clearTimeout(keptTimer); kept = { item, until: Date.now() + keepMs }; keptTimer = setTimeout(forget, keepMs); if (keptTimer.unref) keptTimer.unref(); log('may look again for ' + Math.round(keepMs / 60000) + ' min'); onChange(); }
+  const again = () => (kept && kept.until > Date.now() ? { name: kept.item.screen ? '' : kept.item.name, until: kept.until } : null);
   function log(line) { try { fs.mkdirSync(dir, { recursive: true }); if (fs.existsSync(logFile) && fs.statSync(logFile).size > LOG_MAX) fs.renameSync(logFile, logFile + '.old'); fs.appendFileSync(logFile, `${now().toISOString()}  ${line}\n`); } catch { /* the log is a convenience */ } }
   const sources = (o) => { let timer; return Promise.race([getSources(o), new Promise((_, no) => { timer = setTimeout(() => no(new Error('the system did not answer')), 15000); })]).finally(() => clearTimeout(timer)); };
   const isScreen = (s) => String(s.id).startsWith('screen:');
@@ -33,6 +36,7 @@ function createScreen({ dir, getSources, ownIds = () => [], openPicker, hideOwn 
     const was = offered.items.find((i) => i.id === id); if (!was) return { ok: false, error: 'gone' };
     const back = was.screen ? await hideOwn() : () => {};                          // the whole screen should show the person's work, not SHERZ on top of it
     try {
+      if (was.screen && (await sources({ types: ['window'], thumbnailSize: { width: 0, height: 0 }, fetchWindowIcons: false })).some((x) => isPrivate(x.name))) { log('refused  a private window is open'); return { ok: false, error: 'private' }; }
       const s = (await sources({ types: [was.screen ? 'screen' : 'window'], thumbnailSize: BIG, fetchWindowIcons: false })).find((x) => x.id === id);
       if (!s || !s.thumbnail || s.thumbnail.isEmpty()) return { ok: false, error: 'gone' };
       if (!was.screen && isPrivate(s.name)) { log('refused  a private window'); return { ok: false, error: 'private' }; }      // e.g. another tab was opened meanwhile
@@ -47,13 +51,23 @@ function createScreen({ dir, getSources, ownIds = () => [], openPicker, hideOwn 
     if (busy) return { ok: false, error: 'busy' };
     busy = true;
     try {
+      if (again()) { const r = await capture(kept.item.id, { items: [kept.item] }); if (r.ok) return r; forget(); }       // closed or turned private → choose again
       const offered = await list(); if (!offered.items.length) return { ok: false, error: 'none' };
-      const id = await openPicker(offered);
+      const answer = await openPicker(offered), id = answer && typeof answer === 'object' ? answer.id : answer;
       if (!id) return { ok: false, error: 'canceled' };
       if (!enabled()) return { ok: false, error: 'off' };                          // switched off in the tray while the picker was open
-      return await capture(id, offered);
+      const r = await capture(id, offered); if (r.ok && answer.keep === true) keep(offered.items.find((i) => i.id === id));
+      return r;
     } catch (e) { log('failed  ' + (e && e.message)); return { ok: false, error: 'failed' }; } finally { busy = false; }
   }
-  return { look, logFile };
+  /** the person picks ONE window to work in → its Windows handle, or null. `ok(handle)` leaves out windows where SHERZ may not act. */
+  async function choose(ok) {
+    if (busy) return null; busy = true; const handle = (id) => Number((/^window:(\d+):/.exec(id) || [])[1]) || 0;
+    try {
+      const all = await list(), items = all.items.filter((i) => !i.screen && handle(i.id) && ok(handle(i.id))); if (!items.length) return null;
+      const answer = await openPicker({ hidden: all.hidden, items, work: true }); return answer && items.some((i) => i.id === answer.id) ? handle(answer.id) : null;
+    } finally { busy = false; }
+  }
+  return { look, choose, logFile, again, forget };
 }
 module.exports = { createScreen, isPrivate };

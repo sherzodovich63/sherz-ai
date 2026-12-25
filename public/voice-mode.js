@@ -276,7 +276,7 @@
       try { if (B().authReady) await B().authReady; } catch (e) { /* guest token may still arrive */ }
       if (ws.readyState !== 1) return;
       const conv = S.convId || (B().getConvId && B().getConvId());
-      ws.send(JSON.stringify({ type: 'hello', token: B().getToken(), conversationId: conv && conv !== 'new' ? conv : undefined, lang: B().lang && B().lang(), wake: !!S.byWake, engine: (function () { try { return new URLSearchParams(location.search).get('voiceengine') || undefined; } catch (e) { return undefined; } })() }));
+      ws.send(JSON.stringify({ type: 'hello', token: B().getToken(), conversationId: conv && conv !== 'new' ? conv : undefined, lang: B().lang && B().lang(), wake: !!S.byWake, screen: !!(window.SherzScreen && window.SherzScreen.can), control: !!(window.SherzControl && window.SherzControl.can), engine: (function () { try { return new URLSearchParams(location.search).get('voiceengine') || undefined; } catch (e) { return undefined; } })() }));
     };
     ws.onmessage = (e) => { if (typeof e.data === 'string') { let m; try { m = JSON.parse(e.data); } catch (x) { return; } onJson(m); } else onAudio(e.data); };
     ws.onclose = () => {
@@ -314,6 +314,9 @@
         S.lastActivity = performance.now(); S.turns = (S.turns || 0) + 1; S.replyDone = false; S.turn = { segs: [], shown: 0 }; S.aiBubble = null; { const um = detectMood(m.text); S.mood = um === 'calm' ? 'thoughtful' : um; } setCaption(m.text, 'me');
         if (B().addUser && viewing()) S.userBubble = B().addUser(m.text); else { S.userBubble = null; S.skipped = true; }   // the thread is not on screen → it is saved there, not drawn here
         break;
+      case 'control': if (window.SherzControl) window.SherzControl.run(String(m.goal || '')); break;
+      case 'look': showScreen(); break;                                    // SHERZ needs to see something: the app's own window picker opens
+      case 'again': if (S.player && S.player.forget) S.player.forget(); S.lastActivity = performance.now(); S.replyDone = false; S.turn = { segs: [], shown: 0 }; break;      // the same question, now with the picture
       case 'segment': if (S.turn) S.turn.segs[m.seq] = m.text; S.segText[m.seq] = m.text; { const sm = detectMood(m.text); if (sm !== 'calm') S.mood = sm; } break;
       case 'reply_done':
         S.replyDone = true;
@@ -327,6 +330,19 @@
       case 'limit': end(m.reason === 'idle' ? t('Voice mode ended after a long silence.') : m.reason === 'replaced' ? t('Voice mode is open on another device.') : t('Voice session ended (time limit).')); break;
       default: break;
     }
+  }
+  async function showScreen() {
+    const ws = S.ws; S.looking = true; let ok = false;
+    try {
+      const seen = await window.SherzScreen.look();
+      if (seen.file && S.active && ws === S.ws) {
+        const fd = new FormData(); fd.append('image', seen.file, 'screen.jpg'); fd.append('mediaInfo', JSON.stringify({ kind: 'screen' }));
+        if (S.userBubble && S.userBubble.isConnected && B().showScreen) B().showScreen(S.userBubble, seen.file);
+        const r = await B().fetch(B().apiUrl('/api/voice-screen'), { method: 'POST', body: fd }); ok = r.ok && (await r.json()).ok === true;
+      }
+    } catch (e) { console.warn('[voice] screen:', e && e.message); }
+    S.looking = false; S.lastActivity = performance.now();
+    if (!ok && S.active && ws === S.ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'screen', none: true }));
   }
   function onServerError(m) {
     if (m.fatal) { fail(FRIENDLY[m.code] ? t(FRIENDLY[m.code]) : t('Voice isn’t available right now.')); return; }
@@ -462,7 +478,7 @@
     if (!S.active || !S.byWake || S.muted) return;
     const playing = S.player && S.player.busy();
     if (playing || S.status === 'thinking' || S.status === 'speaking' || S.status === 'connecting') { S.lastActivity = performance.now(); return; }
-    if (performance.now() - S.lastActivity > idleMs()) { sleepTone(); end('', true); }
+    if (!S.looking && performance.now() - S.lastActivity > idleMs()) { sleepTone(); end('', true); }
   }
   function tickClock() { if (!ui.pillTime) return; const s = Math.floor((Date.now() - S.startedAt) / 1000); ui.pillTime.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   document.addEventListener('visibilitychange', async () => { if (S.active && document.visibilityState === 'visible' && navigator.wakeLock) { try { S.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ } } });

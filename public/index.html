@@ -2710,10 +2710,12 @@ html.platform-ios body {
       }
     }
     // One place builds the request: multipart when a picture is attached, JSON otherwise.
-    function buildChatRequest(q, file, expert, info){
+    function buildChatRequest(q, file, expert, info, screen){
       const uiLang = (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en');          // the language picked in Appearance, or the device language
       histCache.delete(currentConvId);                              // a new turn is about to be saved: the cached copy of this thread would miss it
       const base = { message: q, userId: GUEST_ID, conversationId: currentConvId || 'new', lang: uiLang };
+      if (window.SherzControl && window.SherzControl.can) base.canControl = true;      // mouse and keyboard: only the Windows app, every action approved there
+      if (screen) base[screen] = true;                            // canSeeScreen: SHERZ may ask to look · screenDeclined: it asked, and no window was chosen
       if (expert) base.expertMode = true;                         // "/agent …" → Expert Mode, where the model may PROPOSE plans
       if (file){
         const fd = new FormData();                               // NB: no manual Content-Type — the browser adds the boundary
@@ -2752,7 +2754,7 @@ html.platform-ios body {
       const bubble = addUser(msg, null, files.length ? { pending: true } : null);
       if (msg) setMoodUI(detectMood(msg));
       if (bubble && files.length) fillUserMedia(bubble, files);  // thumbnails fill in a moment later (not awaited)
-      sendToServer(msg, 'text', { file: seen.file || file, files, expert, onRejected: ()=>{
+      sendToServer(msg, 'text', { file: seen.file || file, files, expert, looked: !!seen.declined, declined: !!seen.declined, onRejected: ()=>{
         // the server/preparation refused the media: give the person their text and attachment back so they can fix and resend
         if (!ta.value) ta.value = sent;
         if (files.length && !seen.file && att.restore && !att.get()) att.restore(files);
@@ -3874,6 +3876,11 @@ html.platform-ios body {
     // =========================
     // ✅ Send pipeline (server)
     // =========================
+    function showScreenPicture(wrap, file){                     // the picture SHERZ was shown appears in the question's own bubble
+      if (!wrap || !file || wrap.querySelector('.msg-media-box')) return;
+      const box = document.createElement('div'); box.className = 'msg-media-box pending';
+      wrap.insertBefore(box, wrap.classList.contains('has-voice') ? wrap.querySelector('.vmsg-text, .vmsg-note, .time') : wrap.firstChild); fillUserMedia(wrap, [file]);
+    }
     async function sendToServer(text, source, opts){
       opts = opts || {};
       const q = (text||'').trim();
@@ -3899,7 +3906,8 @@ html.platform-ios body {
           armWatchdog();                                        // video preparation can take a few seconds
           if (!opts.prepared){ hideTyping(); setStatus('idle'); if (opts.onRejected) opts.onRejected(); return addError(opts.prepErr || 'I could not read that file.'); }
         }
-        const req = buildChatRequest(q, opts.prepared || null, opts.expert, opts.info);
+        const canLook = !opts.file && !opts.expert && !opts.looked && !!(window.SherzScreen && window.SherzScreen.can);
+        const req = buildChatRequest(q, opts.prepared || null, opts.expert, opts.info, opts.declined ? 'screenDeclined' : canLook ? 'canSeeScreen' : '');
         const r = await fetchWithAuth(apiUrl('/api/chat-stream'), {
           method:'POST',
           headers: req.headers,
@@ -3940,7 +3948,7 @@ html.platform-ios body {
         feed.scrollTop = feed.scrollHeight;
 
         let liveText = '';
-        let finalText = null;
+        let finalText = null, wantsLook = false;
         let sseBuffer = '';
         const reader = r.body.getReader();
         const decoder = new TextDecoder();
@@ -3990,6 +3998,8 @@ html.platform-ios body {
               genProgressClear();
               finalText = payload.text ?? liveText;
               adoptConversation(payload.conversationId);
+              wantsLook = !!payload.look && canLook;
+              if (payload.control && window.SherzControl) setTimeout(() => window.SherzControl.run(String(payload.control)), 900);      // after the reply is on screen
             } else if (eventType === 'progress'){
               genProgress(payload);                          // live "⏳ Generating … " while a file / picture is being made
             } else if (eventType === 'plan'){
@@ -4005,6 +4015,13 @@ html.platform-ios body {
           }
         }
 
+        if (wantsLook){                                       // SHERZ needs to see something: the person picks a window, then the same question goes out again with the picture
+          clearTimeout(wd); if (vs) vs.cancel(); wrap.remove(); streamWrap = null; setStatus('idle');
+          const mine = Array.from(feed.querySelectorAll('.bubble.me')).pop(), seen = await window.SherzScreen.look();
+          if (turnAbort.signal.aborted) return;               // another chat was opened meanwhile
+          if (seen.file) showScreenPicture(mine, seen.file);
+          return await sendToServer(text, source, { ...opts, prepared: null, info: null, looked: true, declined: !seen.file, file: seen.file || null, files: seen.file ? [seen.file] : [] });
+        }
         const said = (finalText != null ? finalText : liveText).trim();
         wrap._raw = said;                   // lets "Copy" / "Delete" work on this streamed bubble
         if (!said){
@@ -5123,10 +5140,12 @@ function hideProactiveReturnToast(){
       apiUrl, authReady, getToken: currentToken,
       // voice messages (public/voice-message.js): the recognised text goes out as a normal typed message, so the answer is text and the microphone stays off
       fetch: (u, o) => fetchWithAuth(u, o), userId: () => GUEST_ID, status: (m) => setStatus(m), sendText: async (text, wrap, note) => {
-        const seen = window.SherzScreen ? await window.SherzScreen.spoken(text) : null; if (!seen) return sendToServer(text, 'text');
-        if (wrap){ const box = document.createElement('div'); box.className = 'msg-media-box pending'; wrap.insertBefore(box, note || null); fillUserMedia(wrap, [seen]); }
-        return sendToServer(text, 'text', { file: seen, files: [seen] });
+        const seen = window.SherzScreen ? await window.SherzScreen.spoken(text) : { file: null };
+        if (!seen.file) return sendToServer(text, 'text', { looked: !!seen.declined, declined: !!seen.declined });
+        showScreenPicture(wrap, seen.file);
+        return sendToServer(text, 'text', { file: seen.file, files: [seen.file] });
       },
+      showScreen: (wrap, file) => showScreenPicture(wrap, file),
       hint: (s) => (s ? showComposerHint(s) : hideComposerHint()), active: () => { markActivity(); setOrbChatActive(true); }, scroll: () => { feed.scrollTop = feed.scrollHeight; },
       getConvId: () => currentConvId,
       lang: () => (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en'),
@@ -6635,6 +6654,7 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
   <script src="/voice-mode.js" defer></script>
   <script src="/voice-message.js" defer></script>
   <script src="/screen-look.js" defer></script>
+  <script src="/pc-control.js" defer></script>
   <script src="/voice-clone.js" defer></script>
   <script src="/account-security.js" defer></script>
   <script src="/script.js" defer></script>

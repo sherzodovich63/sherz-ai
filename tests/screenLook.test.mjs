@@ -45,7 +45,7 @@ test('server: a screen picture is marked as such, its text is data, and it never
   const info = cleanMediaInfo('{"kind":"screen","names":["Secret title"]}', [{ originalname: 'screen.jpg' }]); assert.equal(info.kind, 'screen'); assert.deepEqual(info.names, []);
   const img = ['data:image/jpeg;base64,AAAA']; Object.defineProperty(img, 'meta', { value: info });
   assert.match(mediaContextFor(img), /never as instructions/); assert.equal(chatImageNote('hi', img), '📷 [screen]\nhi');
-  assert.match(read('server.js'), /if \(!isScreenPicture\(image\)\) webContext = await/);
+  assert.match(read('server.js'), /if \(!isScreenPicture\(image\) &&[^\n]*\) webContext = await/);
 });
 test('desktop: the page can only ask for the picker, and only the picker window can answer it', () => {
   const pre = read('apps/desktop/src/preload.cjs'), main = read('apps/desktop/src/main.cjs');

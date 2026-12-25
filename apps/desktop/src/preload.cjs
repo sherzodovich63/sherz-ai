@@ -21,5 +21,8 @@ contextBridge.exposeInMainWorld('SherzNativeHost', {
   onHelperChanged: (cb) => once('native:helper-changed', cb),
   onOpenHelper: (cb) => once('native:open-helper', cb),                        // chosen in the tray menu
   screenLook: () => ipcRenderer.invoke('native:screen-look'),                  // opens the app's own window picker; gives back only the one picture the person chose
+  controlStart: (goal) => ipcRenderer.invoke('native:control-start', String(goal || '').slice(0, 600)),      // the person picks a window; gives back its picture
+  controlAct: (action) => ipcRenderer.invoke('native:control-act', action),    // only a suggestion: shown and approved in the app's own panel, which this page cannot reach
+  controlEnd: (why) => ipcRenderer.invoke('native:control-end', String(why || '')),
   ready: () => ipcRenderer.send('native:ready'),          // the page is up: deliver anything that arrived early
 });

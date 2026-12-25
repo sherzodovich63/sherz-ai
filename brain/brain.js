@@ -28,6 +28,7 @@ import { withLanguage } from '../lib/locale.js';
 import { languageFactForMessages } from '../lib/linkLang.js';   // same function, but a link in the message no longer hides the person's own words
 import { SELF_TAIL } from '../lib/selfVoice.js';   // persona: who is speaking, repeated after the history
 import { closeTurn, holdClosing, closureMode } from './turnClosure.js';   // whether a reply may end by asking: decided on the output, not in the prompt
+import { lookPrompt, lookGate, asksToLook, controlPrompt, controlGoal, withoutControl, startPhrase } from '../lib/screenAsk.js';   // SHERZ asks to see the screen when it needs to
 import { withVoiceStyle } from './voiceStyle.js';   // voice-gateway
 import { markTiming } from '../lib/voice/timing.js';   // voice-speed
 import { workModelName, WORK_TIMEOUT_MS } from './workMode.js';
@@ -223,7 +224,7 @@ async function handleContinueFromLast({ prisma, userId }) {
   };
 }
 
-export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null, voice = false, webContext = null }) {
+export async function runBrain({ userId, messages, prisma, image, maxToolHops = 3, onToken, workMode = null, lang = null, voice = false, webContext = null, screen = null, control = false }) {
   console.log('🧠 SHERZ Brain called (Friend Mode + Deep Context)', {
     userId,
     msgCount: messages.length,
@@ -358,6 +359,8 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
   {
     if (webContext) finalMessages.push({ role: 'system', content: webContext });   // live web results / honest limits (lib/webLookup.js)
     finalMessages.push({ role: 'system', content: SELF_TAIL });
+    if (screen && !isTrivialGreeting) finalMessages.push({ role: 'system', content: lookPrompt(screen) });
+    if (control && !isTrivialGreeting) finalMessages.push({ role: 'system', content: controlPrompt });
     const _langTail = languageFactForMessages(messages);
     if (_langTail) finalMessages.push({ role: 'system', content: _langTail });
   }
@@ -391,7 +394,8 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     let response;
     let content = '';
     const closure = workMode || image ? 'off' : closureMode();   // companion text turns only
-    const held = holdClosing(onToken, closure);
+    const gate = lookGate(onToken, screen === 'can' || control);
+    const held = holdClosing(gate.push, closure);
 
     if (useStream) {
       // ✅ Real token-by-token streaming from OpenAI. The tone-engine
@@ -440,6 +444,10 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
       content = choice?.message?.content || '';
     }
 
+    if (screen === 'can' && asksToLook(content)) return { type: 'look', look: true, content: '' };      // nothing is saved: the same question comes back with a picture
+    gate.end();
+    const goal = control ? controlGoal(content) : null;
+    if (goal) content = withoutControl(content) || startPhrase(userText, lang);
     content = closeTurn({ userText, messages: messages.slice(0, -1), text: content, mode: closure });
     if (useStream) { try { held.end(content); } catch (cbErr) { console.warn('⚠️ onToken callback error:', cbErr?.message || cbErr); } }
 
@@ -540,6 +548,7 @@ export async function runBrain({ userId, messages, prisma, image, maxToolHops = 
     return {
       type: 'assistant',
       content,
+      control: goal,
       safety,
       meta: {
         policy,

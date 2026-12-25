@@ -8,6 +8,7 @@ beforePack: scripts/check-pack.cjs                 # stops the build if private 
 afterPack: scripts/check-pack.cjs
 extraResources:
   - { from: "../www", to: "www" }          # the web app (made by `npm run sync`)
+  - { from: "native", to: "native", filter: [ "win-input.node" ] }     # mouse and keyboard on Windows (source: native/win-input.c)
   - { from: "../../helper", to: "helper", filter: [ "fsTools.mjs" ] }     # the rules for working with the shared folder
 protocols: [ { name: SHERZ, schemes: [ sherz ] } ]    # sherz://  → used to come back from Google sign-in
 win:

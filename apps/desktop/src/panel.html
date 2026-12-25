@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>SHERZ</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<style>
+  *{ box-sizing:border-box } html,body{ margin:0; height:100% }
+  body{ display:flex; flex-direction:column; gap:10px; padding:16px 18px; background:#12121a; color:#f3f3f8; border:2px solid #7c3aed; border-radius:14px; font:15px/1.45 "Segoe UI",system-ui,sans-serif; user-select:none; overflow:hidden }
+  .top{ display:flex; align-items:center; gap:10px } .dot{ width:10px; height:10px; border-radius:50%; background:#ff4d4f; flex:none } #name{ flex:1; min-width:0; font-size:13px; color:#c3c3d2; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+  button{ font:600 14px/1 "Segoe UI",system-ui,sans-serif; min-height:38px; padding:0 14px; border-radius:19px; border:1px solid #45455a; background:#20202c; color:#f3f3f8; cursor:pointer } button:hover{ border-color:#a78bfa }
+  #stop{ background:#c8323a; border-color:transparent; color:#fff }
+  #what{ font-size:17px; font-weight:600; overflow-wrap:anywhere } #text{ flex:1; min-height:0; overflow:auto; margin:0; padding:10px 12px; border-radius:10px; background:#1c1c27; white-space:pre-wrap; overflow-wrap:anywhere; font:14px/1.45 "Segoe UI",system-ui,sans-serif } #why{ flex:1; min-height:0; overflow:auto; color:#c3c3d2; font-size:14px }
+  #risk{ color:#ffb4b4; font-size:14px } .row{ display:flex; gap:8px; flex-wrap:wrap } #yes{ background:#6d3fe0; border-color:transparent; color:#fff } #yes.sure{ background:#c8323a } [hidden]{ display:none !important }
+</style></head>
+<body><div class="top"><span class="dot"></span><span id="name"></span><button id="stop" type="button"></button></div><div id="what"></div><pre id="text" hidden></pre><div id="why"></div><div id="risk" hidden></div><div class="row" id="row"><button id="yes" type="button"></button><button id="no" type="button"></button><button id="wrong" type="button"></button></div><script src="panel.js"></script></body></html>

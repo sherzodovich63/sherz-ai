@@ -18,7 +18,7 @@
     return { file: null, error: (r && r.error) || 'failed' };
   }
   window.SherzScreen = {
-    wants,
+    wants, can, look,                                              // look(): SHERZ itself asked to see something (no trigger words)
     /** before a typed message goes out → { msg, file } or { stop:true } (nothing is sent, the text stays in the box) */
     async typed(msg) {
       const m = /^\/screen\b\s*/i.exec(msg), rest = m ? msg.slice(m[0].length).trim() : msg;
@@ -26,8 +26,8 @@
       if (!can || (!m && !wants(msg))) return { msg, file: null };
       const r = await look();
       if (r.file) return { msg: rest, file: r.file };
-      return m || r.error !== 'canceled' ? { stop: true } : { msg, file: null };       // an ordinary sentence that only sounded like a request still goes out
+      return m || r.error !== 'canceled' ? { stop: true } : { msg, file: null, declined: true };       // the message still goes out, and SHERZ does not ask a second time
     },
-    async spoken(text) { return can && wants(text) ? (await look()).file : null; },
+    async spoken(text) { if (!can || !wants(text)) return { file: null }; const r = await look(); return { file: r.file, declined: !r.file }; },
   };
 })();
