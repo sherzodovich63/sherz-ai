@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { azureConfig, azureRequest, speechLang } from '../lib/azureTts.js';
-import { makeSynth } from '../lib/voice/tts.js';
+import { makeSynth, elevenLang, elevenFetch } from '../lib/voice/tts.js';
 
 const quiet = { warn() {}, log() {} };
 const AZ = { AZURE_SPEECH_KEY: 'az', AZURE_SPEECH_REGION: 'West Europe' };
@@ -67,9 +67,9 @@ test('/api/tts: v4 is asked without the refused setting, older models keep it, a
   try {
     const tts = await import('../services/tts.js?azure=' + Date.now());
     assert.equal((await tts.getTTSBuffer('Salom.')).provider, 'elevenlabs');
-    assert.deepEqual(Object.keys(JSON.parse(seen.at(-1).body).voice_settings).sort(), ['similarity_boost', 'stability']);
+    assert.deepEqual(Object.keys(JSON.parse(seen.at(-1).body).voice_settings).sort(), ['similarity_boost', 'stability']); assert.equal(JSON.parse(seen.at(-1).body).language_code, 'uz');
     await tts.getTTSBuffer('Hello.', { model: 'eleven_flash_v2_5' });
-    assert.match(seen.at(-1).url, /optimize_streaming_latency=3/); assert.equal(JSON.parse(seen.at(-1).body).voice_settings.use_speaker_boost, true);
+    assert.match(seen.at(-1).url, /optimize_streaming_latency=3/); assert.equal(JSON.parse(seen.at(-1).body).voice_settings.use_speaker_boost, true); assert.ok(!('language_code' in JSON.parse(seen.at(-1).body)));
     elMode = 402;
     const web = http.createServer((q, s) => { tts.streamTTS('Salom, dunyo.', s).catch(() => { s.statusCode = 500; s.end(); }); });
     await new Promise((r) => web.listen(0, '127.0.0.1', r));
@@ -85,4 +85,18 @@ test('/api/tts: v4 is asked without the refused setting, older models keep it, a
     for (const k of Object.keys(process.env)) if (!(k in before)) delete process.env[k];
     Object.assign(process.env, before);
   }
+});
+
+test('ElevenLabs is told the language: Uzbek, Russian, English; a short sentence keeps the one before; others are left to the model', () => {
+  for (const [text, want, before] of [['Salom, qandaysiz?', 'uz'], ['Bo‘ldi.', 'uz'], ['Салом, қандай?', 'uz'], ['Привет, как дела?', 'ru'], ['Yes, I can help you with that.', 'en'], ['Merhaba, nasılsın?', '', 'uz'], ['Bonjour, ça va?', '', 'uz'], ['Hmm.', 'uz', 'uz'], ['Hmm.', '']]) assert.equal(elevenLang(text, before), want, text);
+});
+
+test('live voice: the same model as the chat, with the language; a model the normal address refuses goes to Text to Dialogue and stays there', async () => {
+  const seen = []; let refuse = false;
+  const fetchImpl = async (url, o) => { seen.push({ url, body: JSON.parse(o.body) }); if (refuse && url.includes('/text-to-speech/')) return { ok: false, status: 400, text: async () => '{"detail":{"code":"unsupported_model"}}' }; return { ok: true, status: 200, body: body([1, 2]), arrayBuffer: async () => new ArrayBuffer(2) }; };
+  const env = { VOICE_TTS: 'elevenlabs', ELEVENLABS_API_KEY: 'k', ELEVENLABS_VOICE_ID: 'v', ELEVENLABS_MODEL: 'eleven_v4_turbo' }, synth = makeSynth({ env, token: 't', fetchImpl, log: quiet });
+  await drain(synth({ text: 'Salom, qandaysiz?' })); assert.deepEqual([seen[0].body.model_id, seen[0].body.language_code], ['eleven_v4_turbo', 'uz']);
+  const ask = () => elevenFetch({ apiKey: 'k', voiceId: 'v', model: 'eleven_v4_test', text: 'Salom', lang: 'uz', format: 'pcm_24000', fetchImpl, log: quiet }); refuse = true; seen.length = 0;
+  assert.equal((await ask()).ok, true); assert.equal((await ask()).ok, true); assert.deepEqual(seen.map((x) => /dialogue/.test(x.url)), [false, true, true]); assert.deepEqual(seen[1].body, { inputs: [{ text: 'Salom', voice_id: 'v' }], model_id: 'eleven_v4_test', language_code: 'uz' });
+  seen.length = 0; await drain(makeSynth({ env: { PORT: '1' }, token: 't', fetchImpl, log: quiet })({ text: 'Привет, как дела?' })); assert.equal(seen[0].body.lang, 'ru');
 });

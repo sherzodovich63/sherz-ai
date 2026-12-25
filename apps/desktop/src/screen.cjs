@@ -17,8 +17,8 @@ const isPrivate = (title) => PRIVATE.some((r) => r.test(String(title || '')));
 const SMALL = { width: 320, height: 200 }, BIG = { width: 1600, height: 1600 }, LOG_MAX = 128 * 1024;
 
 function createScreen({ dir, getSources, ownIds = () => [], openPicker, hideOwn = async () => () => {}, enabled = () => true, onChange = () => {}, now = () => new Date(), keepMs = 10 * 60000 }) {
-  const logFile = path.join(dir, 'screen.log'); let busy = false, kept = null, keptTimer = null;        // kept = the window the person ticked "for 10 minutes"
-  function forget() { clearTimeout(keptTimer); if (kept) { kept = null; onChange(); } }
+  const logFile = path.join(dir, 'screen.log'); let busy = false, kept = null, keptTimer = null, work = null;        // kept = the window the person ticked "for 10 minutes"
+  function forget() { work = null; clearTimeout(keptTimer); if (kept) { kept = null; onChange(); } }
   function keep(item) { clearTimeout(keptTimer); kept = { item, until: Date.now() + keepMs }; keptTimer = setTimeout(forget, keepMs); if (keptTimer.unref) keptTimer.unref(); log('may look again for ' + Math.round(keepMs / 60000) + ' min'); onChange(); }
   const again = () => (kept && kept.until > Date.now() ? { name: kept.item.screen ? '' : kept.item.name, until: kept.until } : null);
   function log(line) { try { fs.mkdirSync(dir, { recursive: true }); if (fs.existsSync(logFile) && fs.statSync(logFile).size > LOG_MAX) fs.renameSync(logFile, logFile + '.old'); fs.appendFileSync(logFile, `${now().toISOString()}  ${line}\n`); } catch { /* the log is a convenience */ } }
@@ -65,7 +65,9 @@ function createScreen({ dir, getSources, ownIds = () => [], openPicker, hideOwn 
     if (busy) return null; busy = true; const handle = (id) => Number((/^window:(\d+):/.exec(id) || [])[1]) || 0;
     try {
       const all = await list(), items = all.items.filter((i) => !i.screen && handle(i.id) && ok(handle(i.id))); if (!items.length) return null;
-      const answer = await openPicker({ hidden: all.hidden, items, work: true }); return answer && items.some((i) => i.id === answer.id) ? handle(answer.id) : null;
+      if (work && work.until > Date.now() && items.some((i) => i.id === work.id)) return handle(work.id); work = null;        // ticked "work here for 10 minutes"; a window that turned private is not in the list any more
+      const answer = await openPicker({ hidden: all.hidden, items, work: true }); if (!answer || !items.some((i) => i.id === answer.id)) return null;
+      if (answer.keep === true) work = { id: answer.id, until: Date.now() + keepMs }; return handle(answer.id);
     } finally { busy = false; }
   }
   return { look, choose, logFile, again, forget };

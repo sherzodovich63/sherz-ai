@@ -23,6 +23,10 @@ contextBridge.exposeInMainWorld('SherzNativeHost', {
   screenLook: () => ipcRenderer.invoke('native:screen-look'),                  // opens the app's own window picker; gives back only the one picture the person chose
   controlStart: (goal) => ipcRenderer.invoke('native:control-start', String(goal || '').slice(0, 600)),      // the person picks a window; gives back its picture
   controlAct: (action) => ipcRenderer.invoke('native:control-act', action),    // only a suggestion: shown and approved in the app's own panel, which this page cannot reach
+  controlZoom: (x, y) => ipcRenderer.invoke('native:control-zoom', x, y),      // the same picture, closer, around one place of the chosen window
   controlEnd: (why) => ipcRenderer.invoke('native:control-end', String(why || '')),
+  orb: (d) => ipcRenderer.send('native:orb', d),                               // what SHERZ is doing now, for the orb in the corner of the screen
+  onOrbSay: (cb) => once('native:orb-say', cb),                                // the person typed something in the orb
+  onOrbStop: (cb) => once('native:orb-stop', cb),
   ready: () => ipcRenderer.send('native:ready'),          // the page is up: deliver anything that arrived early
 });

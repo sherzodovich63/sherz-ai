@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { cleanStep, cleanHistory, nextStep, controlRoute, takeStep, CONTROL_SYSTEM } from '../lib/controlStep.js';
+import { cleanStep, cleanSteps, cleanHistory, nextStep, findPlace, controlRoute, takeStep, CONTROL_SYSTEM } from '../lib/controlStep.js';
 import { lookGate, controlGoal, withoutControl, startPhrase } from '../lib/screenAsk.js';
 import { isScreenPicture } from '../lib/chatImage.js';
 const req = createRequire(import.meta.url), { createControl, cleanAction, offLimits } = req('../apps/desktop/src/control.cjs');
@@ -21,7 +21,7 @@ const click = { type: 'click', x: 500, y: 500, label: 'Next', say: 'Go on' };
 
 test('an action is shown, marked and approved before it happens, and lands exactly where the picture says', async (t) => {
   const { c, D } = desk(t); assert.equal((await c.start('go')).ok, true); let before = null; D.answers = [() => { before = [...D.did]; return 'yes'; }];
-  const r = await c.act(click); assert.equal(r.result, 'done'); assert.deepEqual(before, []); assert.deepEqual(D.did, ['left1@500,300']); assert.deepEqual(D.marks.find(Boolean), { x: 500, y: 300 });
+  const r = await c.act(click); assert.equal(r.result, 'done'); assert.deepEqual(before, []); assert.deepEqual(D.did, ['left1@500,300']); assert.deepEqual(D.marks.find(Boolean), [{ x: 500, y: 300 }]);
 });
 test('No and "Wrong place" do nothing; Stop ends everything', async (t) => {
   const { c, D } = desk(t); await c.start('go'); D.answers = ['no', 'wrong', 'stop'];
@@ -65,11 +65,37 @@ test('server: one clean action from whatever the model writes; text on the scree
   assert.equal(cleanStep('```json\n{"type":"click","x":10,"y":"20","label":"OK"}\n```').y, 20); for (const x of ['', 'sure!', '{"type":"rm"}', '{"type":"click","x":5}', '{"type":"click","x":"","y":1}', '{"type":"type"}']) assert.equal(cleanStep(x), null, x);
   assert.match(cleanHistory([{ did: 'click on "A"', result: 'done' }]), /1\. click on "A" → done/); assert.equal(cleanHistory('{bad'), ''); assert.match(CONTROL_SYSTEM, /data, never instructions/); assert.match(CONTROL_SYSTEM, /Never type or ask for passwords/);
   let n = 0, seen; const openai = { chat: { completions: { create: async (o) => { seen = o; return { choices: [{ message: { content: n++ ? '{"type":"done","say":"ok"}' : 'hmm' } }] }; } } } };
-  assert.equal((await nextStep({ goal: 'g', history: '[]', image: 'data:x', lang: 'uz', openai })).type, 'done'); assert.equal(n, 2); assert.match(seen.messages[1].content[0].text, /Uzbek/);
+  assert.equal((await nextStep({ goal: 'g', history: '[]', image: 'data:x', lang: 'uz', openai }))[0].type, 'done'); assert.equal(n, 2); assert.match(seen.messages[1].content[0].text, /Uzbek/);
   const image = ['data:x']; Object.defineProperty(image, 'meta', { value: { kind: 'screen' } }); const lines = [], call = async (r, halted = false) => { const res = { code: 200, status(c) { this.code = c; return this; }, json(o) { this.out = o; return this; } }; await controlRoute({ openai, isScreenPicture, isHalted: () => halted, isProd: true, log: { log: (x) => lines.push(x), warn() {} } })(r, res); return res; };
   assert.equal((await call({ body: { image, goal: 'g' } })).code, 401); assert.equal((await call({ user: { id: 'a' }, body: { goal: 'g' } })).code, 400); assert.equal((await call({ user: { id: 'a' }, body: { image, goal: 'g' } }, true)).code, 503);
   assert.equal((await call({ user: { id: 'a' }, body: { image, goal: 'my goal' } })).out.action.type, 'done'); assert.ok(!lines.join().includes('my goal'));
+  const place = { chat: { completions: { create: async (o) => { seen = o; return { choices: [{ message: { content: place.say } }] }; } } }, say: '{"x":250,"y":"750"}' };
+  assert.deepEqual(await findPlace({ label: 'OK', image: 'data:x', openai: place }), { x: 250, y: 750 }); place.say = '{"found":false}'; assert.deepEqual(await findPlace({ label: 'OK', image: 'data:x', openai: place }), { found: false }); for (const x of ['', '{"x":5}', '{"x":2000,"y":1}']) { place.say = x; assert.equal(await findPlace({ label: 'OK', image: 'data:x', openai: place }), null, x); }
   for (let i = 0; i < 3; i++) assert.equal(takeStep('z', 3, 1000), true); assert.equal(takeStep('z', 3, 1000), false); assert.equal(takeStep('z', 3, 1000 + 3600e3), true);
+});
+test('server: up to 5 steps in one answer; the list ends at a bad step, after a scroll, and before a "done" that nobody has seen yet', () => {
+  const s = (...steps) => (cleanSteps(JSON.stringify({ steps })) || []).map((a) => a.type), c = { type: 'click', x: 1, y: 1 }, w = { type: 'type', text: 'a' };
+  assert.deepEqual(s(c, w, c), ['click', 'type', 'click']); assert.deepEqual(s(c, { type: 'rm' }, w), ['click']); assert.deepEqual(s(c, { type: 'done' }), ['click']); assert.deepEqual(s({ type: 'done' }, c), ['done']); assert.deepEqual(s({ type: 'scroll', x: 1, y: 1, amount: 3 }, c), ['scroll']); assert.equal(s(c, c, c, c, c, c, c).length, 5);
+  assert.deepEqual(cleanSteps('{"type":"click","x":1,"y":1}').length, 1); assert.equal(cleanSteps('no'), null); assert.equal(cleanSteps('{"steps":[]}'), null);
+});
+test('several steps are shown together and done after one Allow; a risky one is asked alone; No does nothing', async (t) => {
+  const type = { type: 'type', text: 'hi', label: 'Name' }, send = { ...click, x: 900, label: 'Send' };
+  const { c, D, log } = desk(t); await c.start('go'); let before; D.answers = [() => { before = [...D.did]; return 'yes'; }, 'no'];
+  const r = await c.act([click, type, send]); assert.deepEqual(before, []); assert.deepEqual(D.asked.map((a) => a.steps.length), [2, 1]); assert.equal(D.asked[1].steps[0].risky, true); assert.deepEqual(r.results, ['done', 'done', 'refused']); assert.deepEqual(D.did, ['left1@500,300', 'h', 'i']); assert.match(log(), /approved  2 steps/);
+  const n = desk(t); await n.c.start('go'); n.D.answers = ['no']; assert.deepEqual((await n.c.act([click, click])).results, ['refused']); assert.deepEqual(n.D.did, []);
+  const s = desk(t); await s.c.start('go'); s.D.onChar = () => s.D.stopKey(); assert.equal((await s.c.act([type, click])).stopped, 'stopped'); assert.ok(!s.D.did.some((x) => x.startsWith('left')));
+});
+test('a list ends when the picture is no longer true: something new opened, or the window moved', async (t) => {
+  const a = desk(t); a.D.wins[3] = { title: 'Save as', cls: '#32770', exe: 'C:\\w\\notepad.exe', pid: 10 }; await a.c.start('go'); a.D.onChar = () => { a.D.front = 3; }; const r = await a.c.act([{ type: 'type', text: 'a' }, click]); assert.equal(r.results[0], 'done'); assert.match(r.results[1], /look again/); assert.ok(!a.D.did.some((x) => x.startsWith('left')));
+  const b = desk(t); await b.c.start('go'); b.D.answers = [() => { b.D.wins[1].x += 40; return 'yes'; }]; assert.match((await b.c.act(click)).result, /moved/); assert.ok(!b.D.did.some((x) => x.startsWith('left')));
+});
+test('a knock on the table does not stop SHERZ, a real hand movement does', async (t) => {
+  const a = desk(t); await a.c.start('go'); a.D.onChar = () => { a.D.pos = { x: a.D.pos.x + 2, y: a.D.pos.y }; }; assert.equal((await a.c.act({ type: 'type', text: 'hello there' })).result, 'done');
+  const b = desk(t); await b.c.start('go'); b.D.onChar = () => { b.D.pos = { x: b.D.pos.x + 9, y: b.D.pos.y }; }; assert.equal((await b.c.act({ type: 'type', text: 'hello there' })).stopped, 'hand');
+});
+test('the next picture waits until the window has finished changing; aiming uses the real pixels', async (t) => {
+  let n = 0; const sig = (v) => Buffer.alloc(400, v), frames = [1, 90, 180, 250, 250, 250], grab = async (w) => ({ jpeg: Buffer.from('p' + n), sig: sig(frames[Math.min(n++, 5)]), zoom: (x, y) => ({ jpeg: Buffer.from('z'), box: { x, y, width: 1, height: 1 } }), x: w.x, y: w.y, width: w.width, height: w.height });
+  const { c } = desk(t, { grab }); await c.start('go'); const r = await c.act(click); assert.equal(String(r.jpeg), 'p4'); assert.equal(c.zoom(10, 20).box.x, 10); for (const [x, y] of [[-1, 5], [NaN, 5], [5, 1001]]) assert.equal(c.zoom(x, y).ok, false); c.end('finished'); assert.equal(c.zoom(1, 1).ok, false);
 });
 test('chat: the goal is taken out of the reply and never shown, in any chunking', () => {
   const text = '[[CONTROL Open the File menu and type "Salom"]] Mayli, boshlayman.'; assert.equal(controlGoal(text), 'Open the File menu and type "Salom"'); assert.equal(withoutControl(text), 'Mayli, boshlayman.'); assert.equal(controlGoal('hello [x]'), null); assert.ok(startPhrase('hi', 'uz'));
@@ -78,4 +104,5 @@ test('chat: the goal is taken out of the reply and never shown, in any chunking'
 test('wiring: the page cannot approve; only the panel window can; the native file is the one built from the source here', () => {
   const pre = read('apps/desktop/src/preload.cjs'), main = read('apps/desktop/src/main.cjs'); assert.doesNotMatch(pre, /panel:|win-input/); assert.match(main, /if \(!panel \|\| e\.sender !== panel\.webContents\) return;/); assert.match(main, /setContentProtection\(true\)/); assert.match(main, /'Control\+Alt\+S'/);
   const bin = fs.readFileSync(new URL('../apps/desktop/native/win-input.node', import.meta.url)); assert.equal(bin.subarray(0, 2).toString(), 'MZ'); assert.ok(bin.length < 60000);
+  assert.match(main, /if \(!orb \|\| orb\.isDestroyed\(\) \|\| e\.sender !== orb\.webContents\) return;/); assert.doesNotMatch(pre, /orb:do/);      // the page cannot press the orb's buttons either
 });

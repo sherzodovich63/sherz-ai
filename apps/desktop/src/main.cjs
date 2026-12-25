@@ -15,7 +15,7 @@ const SCHEME = 'app', HOST = 'sherz', ORIGIN = `${SCHEME}://${HOST}`;
 const DEV_URL = process.env.SHERZ_DEV_URL || '';                       // e.g. http://localhost:3000 to run the shell against the dev server
 const TEST = process.env.SHERZ_TEST === '1';
 const WWW = app.isPackaged ? path.join(process.resourcesPath, 'www') : path.resolve(__dirname, '../../www');
-const DEFAULTS = { hotkey: 'CommandOrControl+Shift+Space', closeToTray: true, launchAtLogin: false, screenLook: true, pcControl: true, bounds: null };
+const DEFAULTS = { hotkey: 'CommandOrControl+Shift+Space', closeToTray: true, launchAtLogin: false, screenLook: true, pcControl: true, orb: true, orbAlways: false, bounds: null };
 
 protocol.registerSchemesAsPrivileged([{ scheme: SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true } }]);
 
@@ -83,6 +83,7 @@ html,body{height:100%;margin:0}
     try { if (!win.isMinimized() && !win.isMaximized()) settings.bounds = win.getBounds(); saveSettings(); } catch {}
     if (!quitting && settings.closeToTray && tray) { e.preventDefault(); win.hide(); }
   });
+  win.on('focus', () => { orbView.until = 0; orbView.pinned = false; paintOrb(); }); for (const ev of ['blur', 'hide', 'minimize']) win.on(ev, () => setTimeout(paintOrb, 60));
   win.on('closed', () => { win = null; rendererReady = false; });
   // links: the app only ever shows its own origin; everything else opens in the real browser
   win.webContents.setWindowOpenHandler(({ url }) => { openExternal(url); return { action: 'deny' }; });
@@ -153,14 +154,14 @@ function helperMenu() {
 let look = null, picker = null, pickerData = null, pickerDone = null;
 function openPicker(offered) {
   return new Promise((resolve) => {
-    showWindow();
-    pickerData = { ...offered, lang: pick(lang), words: { title: t(offered.work ? 'cTitle' : 'sTitle', lang), text: t(offered.work ? 'cText' : 'sText', lang), no: t('sNo', lang), screen: t('sScreen', lang), hidden: t('sHidden', lang), keep: t('sKeep', lang) } };
-    picker = new BrowserWindow({ parent: win, modal: true, width: 780, height: 600, minWidth: 420, minHeight: 380, show: false, backgroundColor: '#0e0e15', title: 'SHERZ', autoHideMenuBar: true, minimizable: false, maximizable: false, icon: iconPath(),
+    const front = !!win && win.isVisible() && win.isFocused();                     // asked from another program (by voice or in the orb): only the picker opens, SHERZ itself stays where it is
+    pickerData = { ...offered, lang: pick(lang), words: { title: t(offered.work ? 'cTitle' : 'sTitle', lang), text: t(offered.work ? 'cText' : 'sText', lang), no: t('sNo', lang), screen: t('sScreen', lang), hidden: t('sHidden', lang), keep: t(offered.work ? 'cKeep' : 'sKeep', lang) } };
+    picker = new BrowserWindow({ ...(front ? { parent: win, modal: true } : { alwaysOnTop: true }), width: 780, height: 600, minWidth: 420, minHeight: 380, show: false, backgroundColor: '#0e0e15', title: 'SHERZ', autoHideMenuBar: true, minimizable: false, maximizable: false, icon: iconPath(),
       webPreferences: { preload: path.join(__dirname, 'picker-preload.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
     const mine = picker; let settled = false;
-    pickerDone = (id) => { if (settled) return; settled = true; pickerData = pickerDone = picker = null; if (!mine.isDestroyed()) mine.destroy(); resolve(id); };
+    pickerDone = (id) => { if (settled) return; settled = true; pickerData = pickerDone = picker = null; if (!mine.isDestroyed()) mine.destroy(); paintOrb(); resolve(id); };
     mine.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); mine.webContents.on('will-navigate', (e) => e.preventDefault());
-    mine.once('ready-to-show', () => { if (!mine.isDestroyed()) mine.show(); }); mine.on('closed', () => { if (pickerDone && !settled) pickerDone(null); });
+    paintOrb(); mine.once('ready-to-show', () => { if (!mine.isDestroyed()) { mine.show(); mine.focus(); } }); mine.on('closed', () => { if (pickerDone && !settled) pickerDone(null); });
     mine.loadFile(path.join(__dirname, 'picker.html'));
   });
 }
@@ -168,7 +169,7 @@ function setupScreen() {
   look = createScreen({
     dir: app.getPath('userData'), enabled: () => !!settings.screenLook, onChange: () => refreshTray(), openPicker, getSources: (o) => desktopCapturer.getSources(o),
     ownIds: () => BrowserWindow.getAllWindows().map((w) => w.getMediaSourceId()),
-    hideOwn: async () => { if (!win || !win.isVisible()) return () => {}; win.hide(); await new Promise((r) => setTimeout(r, 450)); return showWindow; },
+    hideOwn: async () => { if (!win || !win.isVisible() || !win.isFocused()) return () => {}; win.hide(); await new Promise((r) => setTimeout(r, 450)); return showWindow; },
   });
   ipcMain.handle('native:screen-look', async (e) => { if (!trusted(e)) return null; const r = await look.look(); return r.ok ? { ok: true, jpeg: new Uint8Array(r.jpeg) } : r; });
   ipcMain.handle('picker:list', (e) => (!picker || e.sender !== picker.webContents ? null : pickerData));
@@ -187,7 +188,7 @@ function screenMenu() {
 
 // ───────── mouse and keyboard in one chosen window, every action approved (the rules are in control.cjs) ─────────
 const STOP_KEY = 'Control+Alt+S';
-let control = null, winInput = null, panel = null, ring = null, panelReady = null, panelAsk = null, askId = 0;
+let control = null, winInput = null, panel = null, rings = [], panelReady = null, panelAsk = null, askId = 0;
 const nativeFile = () => (app.isPackaged ? path.join(process.resourcesPath, 'native', 'win-input.node') : path.resolve(__dirname, '../native/win-input.node'));
 const input = () => (winInput ||= require('./win-input.cjs').createInput(nativeFile()));
 const physical = (d) => (screen.dipToScreenRect ? screen.dipToScreenRect(null, d.bounds) : d.bounds);
@@ -199,43 +200,52 @@ async function grabWindow(w) {
   const all = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: b.width, height: b.height } }), s = all.find((i) => i.display_id === String(d.id)) || (all.length === 1 ? all[0] : null); if (!s || s.thumbnail.isEmpty()) return null;
   const k = s.thumbnail.getSize().width / b.width; let img = s.thumbnail.crop({ x: Math.round((x - b.x) * k), y: Math.round((y - b.y) * k), width: Math.floor(width * k), height: Math.floor(height * k) });
   if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'best' });
-  return { jpeg: img.toJPEG(90), x, y, width, height };
+  const full = s.thumbnail.crop({ x: Math.round((x - b.x) * k), y: Math.round((y - b.y) * k), width: Math.floor(width * k), height: Math.floor(height * k) }), F = full.getSize();
+  const zoom = (px, py) => {                                                       // the real pixels around one place, enlarged: small buttons are aimed at in this picture
+    const cw = Math.min(F.width, Math.max(360, Math.round(F.width * 0.2))), ch = Math.min(F.height, Math.round(cw * 0.66)), cx = Math.max(0, Math.min(F.width - cw, Math.round(px / 1000 * F.width - cw / 2))), cy = Math.max(0, Math.min(F.height - ch, Math.round(py / 1000 * F.height - ch / 2)));
+    return { jpeg: full.crop({ x: cx, y: cy, width: cw, height: ch }).resize({ width: Math.max(cw, 900), quality: 'best' }).toJPEG(90), box: { x: cx / F.width * 1000, y: cy / F.height * 1000, width: cw / F.width * 1000, height: ch / F.height * 1000 } };
+  };
+  return { jpeg: img.toJPEG(90), x, y, width, height, zoom, sig: full.resize({ width: 160, height: 100, quality: 'good' }).toBitmap() };
 }
-function sideWindow(file, o) {                                                     // never takes the keyboard away from the window SHERZ works in, and is not visible in pictures of the screen
+function sideWindow(file, o, hash) {                                                     // never takes the keyboard away from the window SHERZ works in, and is not visible in pictures of the screen
   const w = new BrowserWindow({ show: false, frame: false, resizable: false, movable: true, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, alwaysOnTop: true, title: 'SHERZ', ...o, webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false, ...(o.webPreferences || {}) } });
-  w.setAlwaysOnTop(true, 'screen-saver'); w.setContentProtection(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', (e) => e.preventDefault()); w.loadFile(path.join(__dirname, file)); return w;
+  w.setAlwaysOnTop(true, 'screen-saver'); w.setContentProtection(true); w.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); w.webContents.on('will-navigate', (e) => e.preventDefault()); w.loadFile(path.join(__dirname, file), hash ? { hash } : {}); return w;
 }
-const PANEL = { width: 430, height: 270 };
-function placePanel(p) {                                                           // in a corner that does not hide the place in question
-  const a = screen.getDisplayNearestPoint(toDip(p || input().cursor())).workArea, q = p ? toDip(p) : null;
+const PANEL = { width: 430, height: 290 };
+function placePanel(all) {                                                           // in a corner that does not hide the place in question
+  const p = all && all[0], q = (all || []).map(toDip), a = screen.getDisplayNearestPoint(toDip(p || input().cursor())).workArea;
   const spots = [[a.x + a.width - PANEL.width - 16, a.y + a.height - PANEL.height - 16], [a.x + 16, a.y + a.height - PANEL.height - 16], [a.x + a.width - PANEL.width - 16, a.y + 16], [a.x + 16, a.y + 16]];
-  const free = spots.find(([x, y]) => !q || q.x < x - 60 || q.x > x + PANEL.width + 60 || q.y < y - 60 || q.y > y + PANEL.height + 60) || spots[0]; panel.setBounds({ x: Math.round(free[0]), y: Math.round(free[1]), ...PANEL });
+  const clear = ([x, y], m) => q.every((c) => c.x < x - m || c.x > x + PANEL.width + m || c.y < y - m || c.y > y + PANEL.height + m), free = spots.find((s) => clear(s, 60)) || spots.find((s) => clear(s, 4)) || spots[0]; panel.setBounds({ x: Math.round(free[0]), y: Math.round(free[1]), ...PANEL });
 }
 async function showPanel(d, p) {
   if (!panel || panel.isDestroyed()) { panelReady = new Promise((r) => { showPanel.ready = r; }); panel = sideWindow('panel.html', { ...PANEL, backgroundColor: '#12121a', webPreferences: { preload: path.join(__dirname, 'panel-preload.cjs') } }); const mine = panel; mine.on('closed', () => { if (panel === mine) { panel = null; if (control) control.stop('stopped'); } }); }
   await panelReady; if (!panel || panel.isDestroyed()) return;
-  placePanel(p); panel.webContents.send('panel:show', { lang: pick(lang), words: { stop: t('cStop', lang), yes: t('cYes', lang), sure: t('cSure', lang), no: t('cNo', lang), wrong: t('cWrong', lang), risk: t('cRisk', lang) }, ...d }); if (!panel.isVisible()) panel.showInactive();
+  PANEL.height = d.steps && d.steps.length > 2 ? 390 : 290; if (p || !panel.isVisible()) placePanel(p); panel.webContents.send('panel:show', { lang: pick(lang), words: { stop: t('cStop', lang), yes: d.steps && d.steps.length > 1 ? t('cYesAll', lang, d.steps.length) : t('cYes', lang), sure: t('cSure', lang), no: t('cNo', lang), wrong: t('cWrong', lang), risk: t('cRisk', lang) }, ...d }); if (!panel.isVisible()) panel.showInactive();
 }
-function markPlace(p) {
-  if (!p) { if (ring && !ring.isDestroyed()) ring.hide(); return; }
-  if (!ring || ring.isDestroyed()) { ring = sideWindow('ring.html', { width: 88, height: 88, transparent: true, hasShadow: false }); ring.setIgnoreMouseEvents(true); }
-  const q = toDip(p); ring.setBounds({ x: Math.round(q.x - 44), y: Math.round(q.y - 44), width: 88, height: 88 }); ring.showInactive();
+function markPlace(all, numbers = []) {                                             // one ring for each place; with more than one step the ring carries the step's number
+  rings = rings.filter((r) => !r.isDestroyed()); rings.slice((all || []).length).forEach((r) => r.hide());
+  (all || []).forEach((p, i) => {
+    if (!rings[i]) { rings[i] = sideWindow('ring.html', { width: 88, height: 88, transparent: true, hasShadow: false }); rings[i].setIgnoreMouseEvents(true); }
+    const n = numbers[i] ? 'n' + numbers[i] : ''; if ((rings[i].mark || '') !== n) { rings[i].mark = n; rings[i].loadFile(path.join(__dirname, 'ring.html'), n ? { hash: n } : {}); }
+    const q = toDip(p); rings[i].setBounds({ x: Math.round(q.x - 44), y: Math.round(q.y - 44), width: 88, height: 88 }); rings[i].showInactive();
+  });
 }
 function askPanel(a) {
-  const what = t('c_' + a.type, lang, a.label || '…', a.keys ? a.keys.map((k) => k[0].toUpperCase() + k.slice(1)).join(' + ') : '');
-  const p = 'x' in a ? askPanel.place : null, id = ++askId;
-  return new Promise((resolve) => { panelAsk = { id, resolve }; showPanel({ id, ask: true, name: t('cIn', lang, a.name), what, why: a.say, text: a.text || '', risky: a.risky, place: 'x' in a }, p).catch(() => resolve('stop')); });
+  const line = (s) => ({ what: t('c_' + s.type, lang, s.label || '…', s.keys ? s.keys.map((k) => k[0].toUpperCase() + k.slice(1)).join(' + ') : ''), text: s.text || '' });
+  const steps = a.steps.map(line), place = a.steps.some((s) => 'x' in s), p = place ? askPanel.place : null, id = ++askId, many = steps.length > 1;
+  if (many) markPlace(askPanel.place, a.steps.map((s, i) => ('x' in s ? i + 1 : 0)).filter(Boolean));
+  return new Promise((resolve) => { panelAsk = { id, resolve }; showPanel({ id, ask: true, name: t('cIn', lang, a.name), what: many ? t('cPlan', lang, steps.length) : steps[0].what, why: many ? '' : a.steps[0].say, text: many ? '' : steps[0].text, steps: many ? steps : [], risky: a.steps[0].risky, place }, p).catch(() => resolve('stop')); });
 }
 function setupControl() {
   if (process.platform !== 'win32' && !TEST) return;
   control = createControl({
     dir: app.getPath('userData'), input, enabled: () => !!settings.pcControl, ownPids: () => app.getAppMetrics().map((m) => m.pid), pickWindow: (ok) => look.choose(ok), grab: grabWindow, ask: askPanel,
-    mark: (p) => { askPanel.place = p; markPlace(p); },
+    mark: (p) => { askPanel.place = p; markPlace(p); }, makeRoom: (p) => { if (panel && !panel.isDestroyed()) placePanel(p); },
     armStop: (fn) => { try { globalShortcut.unregister(STOP_KEY); return fn ? globalShortcut.register(STOP_KEY, fn) : true; } catch { return false; } },
     onChange: (st) => {
       if (st.active) showPanel({ id: 0, ask: false, name: t('cIn', lang, st.name), what: t('cThink', lang), why: st.goal }).catch(() => {});
-      else { panelAsk = null; const old = panel; panel = null; if (old && !old.isDestroyed()) old.destroy(); if (ring && !ring.isDestroyed()) ring.destroy(); ring = null; }
-      refreshTray();
+      else { panelAsk = null; const old = panel; panel = null; if (old && !old.isDestroyed()) old.destroy(); rings.forEach((r) => { if (!r.isDestroyed()) r.destroy(); }); rings = []; }
+      refreshTray(); paintOrb();
     },
   });
   ipcMain.on('panel:ready', (e) => { if (panel && e.sender === panel.webContents && showPanel.ready) showPanel.ready(); });
@@ -248,9 +258,10 @@ function setupControl() {
   const reply = (r) => (r && r.jpeg ? { ...r, jpeg: new Uint8Array(r.jpeg) } : r);
   ipcMain.handle('native:control-start', async (e, goal) => (trusted(e) ? reply(await control.start(String(goal || ''))) : null));
   ipcMain.handle('native:control-act', async (e, a) => { if (!trusted(e)) return null; const r = reply(await control.act(a)); if (r.ok) showPanel({ id: 0, ask: false, name: t('cIn', lang, control.state().name || ''), what: t('cThink', lang) }).catch(() => {}); return r; });
+  ipcMain.handle('native:control-zoom', (e, x, y) => (trusted(e) ? reply(control.zoom(Number(x), Number(y))) : null));
   ipcMain.handle('native:control-end', (e, why) => { if (trusted(e)) control.end(String(why || '')); return true; });
 }
-function setPcControl(on) { settings.pcControl = !!on; saveSettings(); if (!on && control) control.stop('stopped'); refreshTray(); }
+function setPcControl(on) { settings.pcControl = !!on; saveSettings(); if (!on && control) control.stop('stopped'); if (!on && look) look.forget(); refreshTray(); }
 function controlMenu() {
   if (!control) return [];
   return [
@@ -259,6 +270,43 @@ function controlMenu() {
     ...(fs.existsSync(control.logFile) ? [{ label: t('cLog', lang), click: () => shell.openPath(control.logFile) }] : []),
     { type: 'separator' },
   ];
+}
+
+// ───────── the SHERZ orb in the corner: what SHERZ is doing and saying while the person works in another program (panel.html#orb) ─────────
+const ORB = { width: 84, height: 84 }, ORB_CARD = { width: 360, height: 264 }, ORB_STAYS = 45000;      // stays this long after SHERZ has finished
+let orb = null, orbReady = null, orbTimer = null, orbView = { state: 'idle', text: '', live: false, busy: false, until: 0, pinned: false, shut: false };
+function paintOrb() {
+  clearTimeout(orbTimer); const v = orbView, away = !!win && !win.isDestroyed() && !(win.isVisible() && win.isFocused());
+  if (v.busy && away && !v.shut) v.until = Date.now() + ORB_STAYS;
+  const left = v.until - Date.now(), show = !!settings.orb && away && !quitting && !picker && !(control && control.state().active) && (settings.orbAlways || v.pinned || (!v.shut && left > 0));      // while SHERZ works in a window, its panel is there instead
+  if (!show) { if (orb && !orb.isDestroyed()) orb.hide(); return; }
+  if (!v.busy && !v.pinned && left > 0) orbTimer = setTimeout(paintOrb, left + 50);
+  if (!orb || orb.isDestroyed()) { orbReady = new Promise((r) => { paintOrb.ready = r; }); orb = sideWindow('panel.html', { ...ORB, transparent: true, hasShadow: false, webPreferences: { preload: path.join(__dirname, 'panel-preload.cjs') } }, 'orb'); const mine = orb; mine.on('closed', () => { if (orb === mine) orb = null; }); mine.on('blur', () => { try { mine.setFocusable(false); } catch { /* closing */ } }); }
+  const mine = orb; orbReady.then(() => {
+    if (orb !== mine || mine.isDestroyed()) return; const card = v.pinned || (!v.shut && left > 0 && !!v.text), size = card ? ORB_CARD : ORB, a = screen.getPrimaryDisplay().workArea;
+    mine.setBounds({ x: a.x + a.width - size.width - 12, y: a.y + a.height - size.height - 12, ...size });
+    mine.webContents.send('panel:orb', { lang: pick(lang), state: v.state, live: v.live, busy: v.busy, text: v.text, card, words: { say: t('oSay', lang), send: t('oSend', lang), open: t('open', lang), stop: t('cStop', lang), close: t('oClose', lang), state: t('o_' + v.state, lang) }, mark: orbMark() });
+    if (!mine.isVisible()) mine.showInactive();
+  });
+}
+let markData; const orbMark = () => { if (markData === undefined) { try { markData = 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(WWW, 'sherz-icon.svg')).toString('base64'); } catch { markData = ''; } } return markData; };      // the same mark as in the app
+function setOrb(p) { Object.assign(settings, p); saveSettings(); orbView.shut = false; paintOrb(); refreshTray(); }
+function setupOrb() {
+  ipcMain.on('native:orb', (e, d) => {
+    if (!trusted(e) || !d) return; const was = orbView.busy; Object.assign(orbView, { state: ['listening', 'thinking', 'speaking'].includes(d.state) ? d.state : 'idle', live: d.live === true, busy: d.busy === true, text: String(d.text || '').slice(0, 4000) });
+    if (orbView.busy !== was) { if (orbView.busy) orbView.shut = false; try { win.webContents.setBackgroundThrottling(!orbView.busy); } catch { /* closing */ } }      // a hidden window is slowed down by the system; not while SHERZ is talking or working
+    paintOrb();
+  });
+  ipcMain.on('orb:ready', (e) => { if (orb && e.sender === orb.webContents && paintOrb.ready) paintOrb.ready(); });
+  ipcMain.on('orb:do', (e, what, text) => {
+    if (!orb || orb.isDestroyed() || e.sender !== orb.webContents) return;
+    if (what === 'card') { orbView.pinned = !orbView.pinned; if (!orbView.pinned) { orbView.shut = true; if (!settings.orbAlways && !orbView.busy) orbView.until = 0; } paintOrb(); }
+    else if (what === 'type') { orb.setFocusable(true); orb.setSkipTaskbar(true); orb.focus(); orb.webContents.focus(); }      // only when the person clicks into the text box does the orb take the keyboard
+    else if (what === 'say' && win && String(text || '').trim()) { orbView.pinned = true; win.webContents.send('native:orb-say', String(text).trim().slice(0, 4000)); }
+    else if (what === 'stop' && win) win.webContents.send('native:orb-stop');
+    else if (what === 'open') showWindow();
+    else if (what === 'close') { Object.assign(orbView, { pinned: false, until: 0, shut: true }); paintOrb(); }      // until the next thing SHERZ is asked
+  });
 }
 
 // ───────── tray / menu bar ─────────
@@ -277,6 +325,9 @@ function buildTrayMenu() {
     ...helperMenu(),
     ...screenMenu(),
     ...controlMenu(),
+    { label: t('oOn', lang), type: 'checkbox', checked: !!settings.orb, click: (i) => setOrb({ orb: i.checked }) },
+    { label: t('oAlways', lang), type: 'checkbox', checked: !!settings.orbAlways, enabled: !!settings.orb, click: (i) => setOrb({ orbAlways: i.checked }) },
+    { type: 'separator' },
     { label: t('tray', lang), type: 'checkbox', checked: !!settings.closeToTray, click: (i) => { settings.closeToTray = i.checked; saveSettings(); } },
     { label: t('login', lang), type: 'checkbox', checked: !!settings.launchAtLogin, click: (i) => setLaunchAtLogin(i.checked) },
     { type: 'separator' },
@@ -347,7 +398,7 @@ const trusted = (e) => { try { const u = e.senderFrame?.url || e.sender?.getURL(
 function setupIpc() {
   ipcMain.on('native:notify', (e, title, body) => { if (trusted(e)) notify(title, body); });
   ipcMain.on('native:open-external', (e, url) => { if (trusted(e)) openExternal(url); });
-  ipcMain.on('native:language', (e, l) => { if (trusted(e)) { lang = pick(l); refreshTray(); } });
+  ipcMain.on('native:language', (e, l) => { if (trusted(e)) { lang = pick(l); refreshTray(); paintOrb(); } });
   ipcMain.on('native:badge', (e, n) => { if (trusted(e)) { try { app.setBadgeCount(Math.max(0, Math.min(999, n | 0))); } catch {} } });
   ipcMain.handle('native:get-settings', (e) => (trusted(e) ? { hotkey: settings.hotkey, hotkeyActive: hotkeyOk, closeToTray: settings.closeToTray, launchAtLogin: settings.launchAtLogin, version: app.getVersion() } : null));
   ipcMain.handle('native:set-settings', (e, patch) => {
@@ -396,11 +447,11 @@ app.whenReady().then(() => {
     ...(process.platform === 'darwin' ? [{ role: 'appMenu' }] : []),
     { role: 'editMenu' }, { role: 'viewMenu' }, { role: 'windowMenu' },
   ]));
-  createWindow(); createTray(); registerHotkey(); setupHelper(); setupScreen(); setupControl(); refreshTray();
+  createWindow(); createTray(); registerHotkey(); setupHelper(); setupScreen(); setupControl(); setupOrb(); refreshTray();
   const first = linkFrom(process.argv); if (first) deliverLink(first);
   if (settings.launchAtLogin) setLaunchAtLogin(true);
   setupUpdates();
-  if (TEST) global.__sherz = { get win() { return win; }, deliverLink, focusComposer, toggleWindow, get settings() { return settings; }, get hotkeyOk() { return hotkeyOk; }, get hasTray() { return !!tray; }, get picker() { return picker; }, setScreenLook, get panel() { return panel; }, get ring() { return ring; }, get control() { return control; }, setInput: (i) => { winInput = i; }, setPcControl };
+  if (TEST) global.__sherz = { get win() { return win; }, deliverLink, focusComposer, toggleWindow, get settings() { return settings; }, get hotkeyOk() { return hotkeyOk; }, get hasTray() { return !!tray; }, get picker() { return picker; }, setScreenLook, get panel() { return panel; }, get ring() { return rings.find((r) => !r.isDestroyed() && r.isVisible()) || null; }, get rings() { return rings; }, get orb() { return orb; }, setOrb, get control() { return control; }, setInput: (i) => { winInput = i; }, setPcControl };
 });
 app.on('activate', showWindow);                                                  // macOS dock click
 app.on('before-quit', () => { quitting = true; if (control) control.stop('stopped'); if (helper) helper.stop(); });

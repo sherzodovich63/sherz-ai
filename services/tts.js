@@ -32,6 +32,7 @@
 
 import fetch from 'node-fetch';
 import { azureConfig, azureSpeak } from '../lib/azureTts.js';   // backup voice
+import { elevenFetch, elevenLang } from '../lib/voice/tts.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIG LOADERS
@@ -45,7 +46,7 @@ function loadElevenLabsConfig() {
   }
   return {
     apiKey:         key.trim(),
-    voiceId:        process.env.ELEVENLABS_VOICE_ID     || 'cgSgspJ2msm6clMCkdW9',
+    voiceId:        process.env.ELEVENLABS_VOICE_ID     || 'g7LVvkPWALzPxOQbF6OE',   // Jade: ElevenLabs' own replacement for Jessica (cgSgspJ2msm6clMCkdW9), which stops on 2026-12-31
     model:          process.env.ELEVENLABS_MODEL         || 'eleven_multilingual_v2',
     stability:      parseFloat(process.env.ELEVENLABS_STABILITY         || '0.85'),  // ✅ high stability kills hallucinations
     similarityBoost:parseFloat(process.env.ELEVENLABS_SIMILARITY_BOOST  || '0.82'),
@@ -266,37 +267,24 @@ async function callElevenLabs(text, opts = {}) {
   if (!c) throw new Error('ELEVENLABS_API_KEY not configured');
 
   const voiceId = opts.voiceId || c.voiceId;
-  const url = `${EL_BASE()}/v1/text-to-speech/${voiceId}/stream`;
   const model = String(opts.model || c.model);
   const newer = /^eleven_v[3-9]/.test(model);                                 // v3 / v4 answer 400 unsupported_model to optimize_streaming_latency; v4 uses only stability + similarity_boost
 
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), EL_TIMEOUT_MS());                // only waits for the response HEADERS; the audio itself may stream longer
   let response;
-  try { response = await fetch(
-    `${url}?output_format=${c.outputFormat}${newer ? '' : '&optimize_streaming_latency=3'}`,
-    {
-      method:  'POST',
-      headers: {
-        'xi-api-key':   c.apiKey,
-        'Content-Type': 'application/json',
-        'Accept':       'audio/mpeg',
-      },
-      signal: ac.signal,
-      body: JSON.stringify({
-        text,
-        model_id: model,
-        voice_settings: {
-          stability:         opts.stability        ?? c.stability,
-          similarity_boost:  opts.similarityBoost  ?? c.similarityBoost,
-          ...(newer ? {} : {
-            style:             opts.style          ?? c.style,
-            use_speaker_boost: opts.speakerBoost   ?? c.speakerBoost,
-          }),
-        },
+  try { response = await elevenFetch({
+    baseUrl: EL_BASE(), apiKey: c.apiKey, voiceId, model, text, lang: opts.lang || elevenLang(text), format: c.outputFormat, query: newer ? '' : '&optimize_streaming_latency=3',
+    headers: { 'Accept': 'audio/mpeg' }, signal: ac.signal, fetchImpl: fetch,
+    settings: {
+      stability:         opts.stability        ?? c.stability,
+      similarity_boost:  opts.similarityBoost  ?? c.similarityBoost,
+      ...(newer ? {} : {
+        style:             opts.style          ?? c.style,
+        use_speaker_boost: opts.speakerBoost   ?? c.speakerBoost,
       }),
-    }
-  ); } catch (e) { throw new Error(ac.signal.aborted ? `ElevenLabs timeout after ${EL_TIMEOUT_MS()}ms` : `ElevenLabs network error: ${e.message}`); }
+    },
+  }); } catch (e) { throw new Error(ac.signal.aborted ? `ElevenLabs timeout after ${EL_TIMEOUT_MS()}ms` : `ElevenLabs network error: ${e.message}`); }
   finally { clearTimeout(timer); }
 
   if (!response.ok) {
@@ -391,7 +379,7 @@ async function ttsWithFallback(text, opts = {}, { stream = false } = {}) {
           } else throw voiceErr;
         }
         elReset();
-        noteSpeaker(`ElevenLabs (${opts.model || elCfg().model})`);
+        noteSpeaker(`ElevenLabs (${opts.model || elCfg().model}, ${opts.voiceId ? 'own voice' : 'voice ' + elCfg().voiceId})`);
         return { provider: 'elevenlabs', elResponse };
       } catch (elErr) {
         const canFallback = !!oaiCfg() || !!azureConfig();
@@ -542,6 +530,8 @@ export async function pingElevenLabs() {
     elevenlabs: { configured: !!el, ...(elBreakerOpen() ? { paused: true, pausedForSec: Math.ceil((_elDownUntil - Date.now()) / 1000), reason: _elDownReason } : {}) },
     azure:      { configured: !!az },
     openai:     { configured: !!oai, model: oai?.model, voice: oai?.voice },
+    lastSpoken: _lastSpeaker || 'nothing since the last start',                 // which service, model and voice really spoke the last sentence
+    liveVoice:  { mode: process.env.VOICE_TTS || 'same as chat', model: process.env.VOICE_TTS_MODEL || el?.model },
   };
 
   if (el) {
