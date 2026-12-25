@@ -25,7 +25,7 @@
   // Default 15 s; the person can change it: localStorage 'sherz.wake.idle' (seconds, 8–60) or SherzVoice.idleSeconds = 20
   const IDLE_DEFAULT_S = 15, IDLE_KEY = 'sherz.wake.idle';
   const idleMs = () => { let v = IDLE_DEFAULT_S; try { const n = parseInt(localStorage.getItem(IDLE_KEY), 10); if (n >= 8 && n <= 60) v = n; } catch (e) { /* default */ } return v * 1000; };
-  const PENDING_MAX = 200;        // audio kept (8 s) while the socket is still connecting
+  const PENDING_MAX = 75;         // audio kept (3 s) while the socket is still connecting
 
   const B = () => window.__sherzVoiceBridge;
   const t = (s, a) => { const r = (window.SherzI18n && typeof window.SherzI18n.t === 'function') ? window.SherzI18n.t(s, a) : s; return r === s && LOCAL[s] ? ((LOCAL[s][String((window.SherzI18n && window.SherzI18n.lang) || document.documentElement.lang || 'en').slice(0, 2)]) || s) : r; };
@@ -266,17 +266,15 @@
   }
 
   async function connect() {
-    // what is said while connecting is kept and sent (S.pending), so with the microphone on this already IS listening; "Connecting…" shows only if it takes long
-    setStatus(S.micOn && !S.attempts ? (S.muted ? 'muted' : 'listening') : 'connecting');
+    setStatus('connecting');
     const ws = new WebSocket(wsUrl());
-    setTimeout(() => { if (S.active && !S.ready && S.ws === ws) setStatus('connecting'); }, 3000);
     ws.binaryType = 'arraybuffer';
     S.ws = ws; S.ready = false;
     ws.onopen = async () => {
       try { if (B().authReady) await B().authReady; } catch (e) { /* guest token may still arrive */ }
       if (ws.readyState !== 1) return;
       const conv = S.convId || (B().getConvId && B().getConvId());
-      ws.send(JSON.stringify({ type: 'hello', token: B().getToken(), conversationId: conv && conv !== 'new' ? conv : undefined, lang: B().lang && B().lang(), langLock: !!(B().langLock && B().langLock()), wake: !!S.byWake, screen: !!(window.SherzScreen && window.SherzScreen.can), control: !!(window.SherzControl && window.SherzControl.can), engine: (function () { try { return new URLSearchParams(location.search).get('voiceengine') || undefined; } catch (e) { return undefined; } })() }));
+      ws.send(JSON.stringify({ type: 'hello', token: B().getToken(), conversationId: conv && conv !== 'new' ? conv : undefined, lang: B().lang && B().lang(), wake: !!S.byWake, engine: (function () { try { return new URLSearchParams(location.search).get('voiceengine') || undefined; } catch (e) { return undefined; } })() }));
     };
     ws.onmessage = (e) => { if (typeof e.data === 'string') { let m; try { m = JSON.parse(e.data); } catch (x) { return; } onJson(m); } else onAudio(e.data); };
     ws.onclose = () => {
@@ -301,7 +299,7 @@
   };
   function onJson(m) {
     switch (m.type) {
-      case 'ready': S.ready = true; S.attempts = 0; flushPending(); if (S.player) S.player.stop(); setStatus(S.muted ? 'muted' : S.micOn ? 'listening' : 'connecting'); if (S.muted) S.ws.send(JSON.stringify({ type: 'mute', on: true })); if (window.SherzControl && window.SherzControl.voiceReady) window.SherzControl.voiceReady(); break;
+      case 'ready': S.ready = true; S.attempts = 0; flushPending(); if (S.player) S.player.stop(); setStatus(S.muted ? 'muted' : 'listening'); if (S.muted) S.ws.send(JSON.stringify({ type: 'mute', on: true })); break;
       case 'state':
         if (S.muted) break;
         if (m.state === 'speaking' && S.replyDone) break;                 // a late state after a talk-over: stay listening
@@ -314,11 +312,6 @@
         S.lastActivity = performance.now(); S.turns = (S.turns || 0) + 1; S.replyDone = false; S.turn = { segs: [], shown: 0 }; S.aiBubble = null; { const um = detectMood(m.text); S.mood = um === 'calm' ? 'thoughtful' : um; } setCaption(m.text, 'me');
         if (B().addUser && viewing()) S.userBubble = B().addUser(m.text); else { S.userBubble = null; S.skipped = true; }   // the thread is not on screen → it is saved there, not drawn here
         break;
-      case 'control': if (window.SherzControl) window.SherzControl.run(String(m.goal || '')); break;
-      case 'look': showScreen(m.text); break;                              // SHERZ needs to see something: the app takes one picture of the window in front
-      case 'say': if (S.player && S.player.forget) S.player.forget(); S.replyDone = false; S.turn = null; S.aiBubble = null; S.lastActivity = performance.now(); break;      // SHERZ speaks by itself while it works on the computer
-      case 'answer': S.lastActivity = performance.now(); if (S.player && S.player.busy()) S.player.stop(); S.replyDone = true; setCaption(m.text, 'me'); if (window.SherzControl && window.SherzControl.heard) window.SherzControl.heard(String(m.text || '')); break;      // "ha, davom et" / "to‘xta"
-      case 'again': if (S.player && S.player.forget) S.player.forget(); S.lastActivity = performance.now(); S.replyDone = false; S.turn = { segs: [], shown: 0 }; break;      // the same question, now with the picture
       case 'segment': if (S.turn) S.turn.segs[m.seq] = m.text; S.segText[m.seq] = m.text; { const sm = detectMood(m.text); if (sm !== 'calm') S.mood = sm; } break;
       case 'reply_done':
         S.replyDone = true;
@@ -332,19 +325,6 @@
       case 'limit': end(m.reason === 'idle' ? t('Voice mode ended after a long silence.') : m.reason === 'replaced' ? t('Voice mode is open on another device.') : t('Voice session ended (time limit).')); break;
       default: break;
     }
-  }
-  async function showScreen(text) {
-    const ws = S.ws; S.looking = true; let ok = false, why = '';
-    try {
-      const seen = await window.SherzScreen.look(text); why = seen.error || '';
-      if (seen.file && S.active && ws === S.ws) {
-        const fd = new FormData(); fd.append('image', seen.file, 'screen.jpg'); fd.append('mediaInfo', JSON.stringify({ kind: 'screen' }));
-        if (S.userBubble && S.userBubble.isConnected && B().showScreen) B().showScreen(S.userBubble, seen.file);
-        const r = await B().fetch(B().apiUrl('/api/voice-screen'), { method: 'POST', body: fd }); ok = r.ok && (await r.json()).ok === true;
-      }
-    } catch (e) { console.warn('[voice] screen:', e && e.message); }
-    S.looking = false; S.lastActivity = performance.now();
-    if (!ok && S.active && ws === S.ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'screen', none: true, why }));
   }
   function onServerError(m) {
     if (m.fatal) { fail(FRIENDLY[m.code] ? t(FRIENDLY[m.code]) : t('Voice isn’t available right now.')); return; }
@@ -426,7 +406,6 @@
     try { if (window.__ttsStop) window.__ttsStop(); if (window.stopListening) window.stopListening(); if (window.__voiceReset) window.__voiceReset(); } catch (e) { /* other audio features are optional */ }
     S.byWake = byWake; S.pending = []; S.adopted = null; S.lastActivity = performance.now(); S.mood = 'calm';
     show(true); setStatus('connecting'); paintMute();
-    S.micOn = false; connect();                                                 // the server connection opens while the microphone does
     try {
       // hands-free armed: the microphone is already open — take it over (with the last 1.6 s of sound) instead of opening a new one
       const a = window.SherzWake && window.SherzWake.attachSession ? window.SherzWake.attachSession(onFrame) : null;
@@ -437,26 +416,22 @@
         const AC = window.AudioContext || window.webkitAudioContext;
         S.ctx = new AC({ latencyHint: 'interactive' });
         await unlockAudio(S.ctx);
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
-        if (!S.active) { stream.getTracks().forEach((tr) => tr.stop()); return; }   // closed before the microphone was ready
-        S.stream = stream;
+        S.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
         await S.ctx.audioWorklet.addModule(new URL('voice-worklet.js', BASE).href);
         S.src = S.ctx.createMediaStreamSource(S.stream);
         S.node = new AudioWorkletNode(S.ctx, 'sherz-capture', { numberOfInputs: 1, numberOfOutputs: 0 });
         S.node.port.onmessage = onFrame;
         S.src.connect(S.node);
       }
-      if (!S.active) return;
       S.player = createPlayer(S.ctx); wirePlayer();
-      S.micOn = true; if (S.ready || !S.attempts) setStatus(S.muted ? 'muted' : 'listening');
       if (byWake) chime();
     } catch (e) {
-      if (!S.active) return;
       console.warn('[voice] start failed:', e && e.name, e && e.message);
       const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError' || e.name === 'NotFoundError');
       fail(denied ? t('Microphone access was denied.') : t('Voice isn’t available right now.'));
       return;
     }
+    await connect();
     S.pingTimer = setInterval(() => { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: 'ping' })); }, 20000);
     S.clock = setInterval(tickClock, 1000); tickClock();
     S.quiet = setInterval(checkQuiet, 1000);
@@ -480,8 +455,7 @@
     if (!S.active || !S.byWake || S.muted) return;
     const playing = S.player && S.player.busy();
     if (playing || S.status === 'thinking' || S.status === 'speaking' || S.status === 'connecting') { S.lastActivity = performance.now(); return; }
-    if (window.SherzControl && window.SherzControl.running) { S.lastActivity = performance.now(); return; }                      // SHERZ is working for them: stay, to hear "ha" and "to‘xta"
-    if (!S.looking && performance.now() - S.lastActivity > idleMs()) { sleepTone(); end('', true); }
+    if (performance.now() - S.lastActivity > idleMs()) { sleepTone(); end('', true); }
   }
   function tickClock() { if (!ui.pillTime) return; const s = Math.floor((Date.now() - S.startedAt) / 1000); ui.pillTime.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   document.addEventListener('visibilitychange', async () => { if (S.active && document.visibilityState === 'visible' && navigator.wakeLock) { try { S.wake = await navigator.wakeLock.request('screen'); } catch (e) { /* ignore */ } } });
@@ -692,9 +666,9 @@
       sbEl.addEventListener('change', () => W.setStandby(sbEl.value));
     }
     const paint = () => {
-      const st = W.status(); on.checked = st.on; hey.checked = st.hey; hey.disabled = !st.on; hey.parentNode.hidden = st.engine === 'sherz-local';
+      const st = W.status(); on.checked = st.on; hey.checked = st.hey; hey.disabled = !st.on;
       let msg = '';
-      if (st.state === 'unsupported') msg = window.SherzWakeTeach && window.SherzWakeTeach.needed ? t('Teach SHERZ your voice first. Until then it can’t hear “SHERZ” in this app.') : t('Your browser can’t listen for a wake word.');
+      if (st.state === 'unsupported') msg = t('Your browser can’t listen for a wake word.');
       else if (st.on && st.state === 'blocked') msg = t('Allow the microphone to use the wake word.');
       else if (st.on) msg = st.cloud ? t('Testing mode: your browser’s speech service listens for the wake word. A private on-device model replaces this before launch.') : t('The wake word is detected on this device; audio is sent only after “SHERZ”.');
       if (st.on && st.state === 'paused') msg = t('Listening is paused so your microphone is free. Touch, type or come back to this tab to listen again.');
@@ -702,12 +676,11 @@
       if (st.on && st.suspended && st.state !== 'session') msg = t('Tap anywhere once so the browser lets SHERZ use sound.');
       if (st.on && st.state === 'armed' && st.idleLeft != null) { const m = Math.max(1, Math.ceil(st.idleLeft / 60)); msg = (msg ? msg + ' ' : '') + t('Microphone lets go in about {n} min if you do nothing.').replace('{n}', m); }
       if (st.err === 'lang-fallback') msg = t('This browser cannot recognize that language for the wake word, so it is listening in English instead. Chrome supports Uzbek best.') + (msg ? ' ' + msg : '');
-      if (st.err === 'local') msg = t('The wake word detector could not start. Restart SHERZ.');
       if (st.err === 'network') msg = t('The browser’s speech service can’t be reached — check the internet connection. (Chrome works best.)');
       else if (st.err === 'audio-capture') msg = t('No microphone found.');
       note.textContent = msg;
       if (heardEl) { const fresh = st.heard && Date.now() - st.heardAt < 15000; heardEl.hidden = !st.on || st.state === 'unsupported' || st.state === 'paused' || !!st.native; heardEl.textContent = st.state === 'session' ? t('SHERZ is listening to you now.') : fresh ? t('Heard:') + (st.recActive ? ' (' + st.recActive + ')' : '') + ' “' + st.heard + '”' : t('Waiting for “SHERZ”…'); }
-      if (langEl) { langEl.parentNode.hidden = !!st.native || !st.cloud; if (langEl.value !== st.recLang) langEl.value = st.recLang; }
+      if (langEl) { langEl.parentNode.hidden = !!st.native; if (langEl.value !== st.recLang) langEl.value = st.recLang; }
       if (sbEl) sbEl.parentNode.hidden = !!st.native;                                  // the phone app listens in the background by itself: neither choice applies
       if (sbEl && sbEl.value !== st.standby) sbEl.value = st.standby;
       const orb = document.getElementById('orbShell');
@@ -725,11 +698,15 @@
     openTextBar.done = true;
     if (shell.classList.contains('collapsed')) tog.click();
   }
-  function boot() { const C = window.Capacitor, app = !!(C && C.isNativePlatform && C.isNativePlatform()), wake = !!(C && C.isPluginAvailable && C.isPluginAvailable('SherzVoice')); const hide = supported() && !(app && !wake); document.documentElement.classList.toggle('vm-ok', hide); ensureButton(); if (supported()) { buildUI(); } bindWake(); if (hide) openTextBar(); }   // in the app, until the on-phone wake word exists: the app opens on the voice row (wave · mic · keyboard) and the mic in the text bar starts live voice
+  function boot() { const C = window.Capacitor, app = !!(C && C.isNativePlatform && C.isNativePlatform()), wake = !!(C && C.isPluginAvailable && C.isPluginAvailable('SherzVoice')); const hide = supported() && !(app && !wake); document.documentElement.classList.toggle('vm-ok', hide); ensureButton(); bindWake(); if (hide) openTextBar(); else bindPillMic(); }   // in the app, until the on-phone wake word exists: the app opens on the voice row (wave · mic · keyboard) and the mic in the text bar starts live voice
+  function bindPillMic() {
+    const pm = document.getElementById('pillMic'); if (!pm || pm._vm || !supported()) return; pm._vm = true;
+    pm.addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); toggle(); }, true);          // capture: runs before the old dictation handler
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
   // the bar is built by the page; try again shortly in case it was not there yet
   setTimeout(boot, 800); setTimeout(boot, 2500);
 
   function toggle() { if (S.active && !S.shown) show(); else if (S.active) end(); else open(); }
-  window.SherzVoice = { get idleSeconds() { return idleMs() / 1000; }, set idleSeconds(n) { try { localStorage.setItem(IDLE_KEY, String(Math.max(8, Math.min(60, parseInt(n, 10) || IDLE_DEFAULT_S)))); } catch (e) { /* private window */ } }, detectMood, open, end, toggle, supported, show, minimize, setMuted, get active() { return S.active; }, send(o) { if (!S.active || !S.ready || !S.ws || S.ws.readyState !== 1) return false; S.ws.send(JSON.stringify(o)); return true; }, _state: S };
+  window.SherzVoice = { get idleSeconds() { return idleMs() / 1000; }, set idleSeconds(n) { try { localStorage.setItem(IDLE_KEY, String(Math.max(8, Math.min(60, parseInt(n, 10) || IDLE_DEFAULT_S)))); } catch (e) { /* private window */ } }, detectMood, open, end, toggle, supported, show, minimize, setMuted, get active() { return S.active; }, _state: S };
 })();

@@ -1515,7 +1515,7 @@ html.vm-open, html.vm-open body{ overflow:hidden; }
 .vm-thread{ font-size:11px; opacity:.55; margin-top:2px; max-width:56vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 /* ───────── hands-free: one orb, one text box ───────── */
-html.vm-ok #heroMic, html.vm-ok #voiceModeBtn{ display:none !important; }          /* the mic in the text bar stays visible: it records voice messages */
+html.vm-ok #heroMic, html.vm-ok #voiceModeBtn, html.vm-ok #pillMic{ display:none !important; }
 html.vm-ok .vm-controls{ display:none; }
 .vm-canvas{ cursor:pointer; -webkit-tap-highlight-color:transparent; }
 .vm-canvas:focus-visible{ outline:2px solid rgba(255,255,255,.5); outline-offset:6px; border-radius:50%; }
@@ -2013,58 +2013,3 @@ html[data-theme="light"] .menu-companion .mc-text .mc-sub{ color:#4b4f72; }
 .sherz-note{ position:fixed; left:50%; bottom:96px; transform:translate(-50%,10px); z-index:100001; max-width:min(92vw,420px); padding:9px 16px; border-radius:12px; font-size:13.5px; color:#fff; background:rgba(20,22,40,.94); border:1px solid rgba(255,255,255,.22); opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; }
 .sherz-note.show{ opacity:1; transform:translate(-50%,0); }
 /* END sent media */
-
-/* ───────── voice messages (public/voice-message.js) ───────── */
-.pill-mic{ touch-action:none; -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; }
-.vmsg-bar{ display:none; flex:1; min-width:0; align-items:center; gap:10px; color:var(--text); }
-.input-pill.vmsg-on .vmsg-bar{ display:flex; }
-.input-pill.vmsg-on > :is(#attachBtn, .ta, .kbd-toggle){ display:none !important; }
-.input-pill.vmsg-hold #send{ visibility:hidden; }
-.input-pill.vmsg-hold .vmsg-bin, .input-pill.vmsg-locked #pillMic{ display:none !important; }
-html .input-pill.vmsg-hold #pillMic{ background:#e5484d; color:#fff; border-color:transparent; transform:scale(1.18); }
-.vmsg-dot{ width:10px; height:10px; border-radius:50%; background:#ff4d4f; flex:none; margin-left:6px; animation:vmsgBlink 1.1s ease-in-out infinite; }
-.vmsg-locked .vmsg-dot{ margin-left:0; }
-@keyframes vmsgBlink{ 50%{ opacity:.25; } }
-.vmsg-clock, .vmsg-time{ font-variant-numeric:tabular-nums; flex:none; }
-.vmsg-clock{ font-size:15px; min-width:38px; }
-.vmsg-slide{ flex:none; font-size:13.5px; opacity:.72; white-space:nowrap; transform:translateX(var(--vmsg-dx, 0px)); }
-.vmsg-slide:empty{ display:none; }
-.vmsg-wave{ display:flex; align-items:center; gap:2px; height:26px; flex:1; min-width:0; overflow:hidden; }
-.vmsg-wave i{ flex:1 1 2px; min-width:1px; max-width:4px; height:3px; border-radius:2px; background:currentColor; opacity:.45; }
-.vmsg-live{ justify-content:flex-end; color:var(--accent); }
-.vmsg-live i{ opacity:.85; }
-.vmsg{ display:flex; align-items:center; gap:10px; margin-bottom:8px; width:min(260px, 62vw); }
-.vmsg .vmsg-wave{ cursor:pointer; }
-.vmsg .vmsg-wave i.on{ opacity:1; }
-.vmsg-play{ width:40px; height:40px; border-radius:50%; border:0; flex:none; display:grid; place-items:center; cursor:pointer; background:rgba(255,255,255,.22); color:#fff; }
-.vmsg-play:hover{ background:rgba(255,255,255,.32); }
-.vmsg-play:focus-visible, .vmsg-again:focus-visible{ outline:2px solid #fff; outline-offset:2px; }
-.vmsg-time{ font-size:12.5px; opacity:.85; }
-.vmsg-note{ font-size:13px; opacity:.85; }
-.vmsg-again{ border:0; background:none; color:inherit; font:inherit; font-weight:600; text-decoration:underline; cursor:pointer; padding:4px; }
-.bubble.me.has-voice{ white-space:normal; }
-@media (max-width:420px){ .vmsg-hold .vmsg-live{ display:none; } .vmsg-slide{ flex:1; text-align:center; } }
-@media (prefers-reduced-motion:reduce){ .vmsg-dot{ animation:none; } }
-
-/* ───────── teaching the wake word (public/wake-local.js) ───────── */
-.wt-back{ position:fixed; inset:0; z-index:100000; display:grid; place-items:center; padding:20px; background:rgba(5,5,8,.72); backdrop-filter:blur(8px); -webkit-app-region:no-drag; }
-.wt-box{ width:min(460px, 100%); max-height:100%; overflow:auto; box-sizing:border-box; padding:26px; border-radius:24px; border:1px solid var(--line); background:#121219; color:var(--text); box-shadow:0 30px 80px rgba(0,0,0,.5); }
-html[data-theme="light"] .wt-box{ background:#fff; }
-.wt-title{ margin:0 0 10px; font-size:20px; line-height:1.3; }
-.wt-text, .wt-note, .wt-read{ margin:0 0 16px; font-size:15px; line-height:1.55; }
-.wt-text{ opacity:.8; }
-.wt-read{ padding:14px 16px; border-radius:14px; background:rgba(var(--acc-rgb,124,58,237),.12); font-size:16.5px; line-height:1.6; }
-.wt-note{ min-height:1.55em; font-weight:600; }
-.wt-dots{ display:flex; gap:8px; margin:0 0 16px; }
-.wt-dots i{ flex:1; height:10px; border-radius:5px; background:rgba(128,128,150,.28); }
-.wt-dots i.on{ background:var(--accent); }
-.wt-bar{ height:10px; border-radius:5px; overflow:hidden; background:rgba(128,128,150,.28); margin:0 0 16px; }
-.wt-bar i{ display:block; height:100%; width:0; background:var(--accent); transition:width .2s linear; }
-.wt-row{ display:flex; justify-content:flex-end; gap:10px; }
-.wt-row .btn{ min-height:42px; padding:0 18px; }
-html .wt-box .wt-yes{ background:#6d3fe0; color:#fff; border-color:transparent; }
-.wt-box [hidden]{ display:none; }
-.wt-hit .wt-box{ animation:wtHit .6s ease-out; }
-@keyframes wtHit{ 0%{ box-shadow:0 0 0 0 rgba(52,211,153,.8); } 100%{ box-shadow:0 0 0 34px rgba(52,211,153,0); } }
-@media (prefers-reduced-motion:reduce){ .wt-hit .wt-box{ animation:none; outline:3px solid #34d399; } }
-#wakeTeach, #wakeForget{ margin-top:10px; margin-right:8px; }

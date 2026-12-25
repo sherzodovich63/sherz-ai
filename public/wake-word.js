@@ -35,8 +35,7 @@
   const isNativeApp = () => { try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) { return false; } };   // mobilefix
   const webSpeech = {
     name: 'standin-webspeech', cloud: true,
-    available: () => !isNativeApp() && !window.SherzNativeHost && !!(      /* the desktop app has no online recognizer: wake-local.js hears the word there */
-      window.SpeechRecognition || window.webkitSpeechRecognition),
+    available: () => !isNativeApp() && !!(window.SpeechRecognition || window.webkitSpeechRecognition),
     create({ getMode, lang: getLang, onWake }) {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       let rec = null, running = false, retryTimer = 0, lang0 = null, fails = 0, starts = [];
@@ -154,7 +153,7 @@
   function stopDetector() { try { if (W.det) W.det.stop(); } catch (e) { /* ok */ } W.det = null; }
 
   function wake(info) {
-    if (W.state !== 'armed' || W.hold) return;
+    if (W.state !== 'armed') return;
     const now = Date.now();
     if (now - W.lastWakeAt < COOLDOWN_MS) return;
     W.lastWakeAt = now;
@@ -168,13 +167,12 @@
 
   // ───────── public: start / stop ─────────
   async function start() {
-    if (!W.on || W.hold) return;
+    if (!W.on) return;
     if (W.state === 'session') return;
     if (NV && await startNative()) return;
     setState('starting');
     try {
       const ok = await openMic();
-      if (W.hold) { closeMic(); setState('paused'); return; }          // a voice message started meanwhile
       if (!ok || !pickEngine()) { setState('unsupported'); closeMic(); return; }
       if (W.ctx.state === 'suspended') armResume();
       startDetector();
@@ -192,7 +190,6 @@
   // and when the tab has been in the background for a minute. Any touch, key, mouse move or coming back to the tab listens again at once.
   const STANDBY = { always: 0, '10': 10 * 60000, '2': 2 * 60000 };
   const standbyMode = () => { const v = get(LS_STANDBY); return v in STANDBY ? v : 'always'; };
-  const DESK = !!(window.SherzNativeHost && window.SherzNativeHost.kind === 'desktop');      // the desktop app is meant to hear "SHERZ" while the person works in another program
   let lastTouch = Date.now(), hiddenAt = 0, lastX = -1e6, lastY = -1e6;
   function pause() { if (W.state !== 'armed' || W.native) return; stopDetector(); closeMic(); setState('paused'); }
   // only REAL activity counts: Chrome / Edge send "pointermove" again at the very same spot whenever the page changes under a resting mouse (animations, scrolling),
@@ -212,7 +209,7 @@
     if (W.state !== 'armed' || !W.on || W.native) return;
     const ms = STANDBY[standbyMode()];
     if (ms && Date.now() - lastTouch > ms) pause();
-    else if (hiddenAt && Date.now() - hiddenAt > 60000 && !DESK) pause();
+    else if (hiddenAt && Date.now() - hiddenAt > 60000) pause();
     else if (ms) emit();                                            // keeps the menu's "lets go in … min" countdown fresh
   }, 5000);
 
@@ -225,13 +222,6 @@
         if (!W.on) { stop(); return; }
         try { await NV.resume(); setState('armed'); } catch (e) { start(); }
       }, RESUME_HOLD_MS);
-    },
-    // a voice message is being recorded: let go of the microphone and hear no wake word until it is over
-    hold(on) {
-      if (!!W.hold === !!on) return; W.hold = !!on;
-      if (W.native) { if (W.state === 'armed' || W.state === 'paused') { try { Promise.resolve(on ? NV.pause() : NV.resume()).catch(() => {}); } catch (e) { /* ok */ } } return; }
-      if (W.state === 'off' || W.state === 'session') return;
-      if (on) { stopDetector(); closeMic(); setState('paused'); } else if (W.on) start();
     },
     setStandby(v) { set(LS_STANDBY, v in STANDBY ? v : 'always'); lastTouch = Date.now(); emit(); },
     // the person flipped the switch (a tap, so the browser lets the microphone open)

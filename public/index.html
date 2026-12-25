@@ -1409,7 +1409,7 @@ html.platform-ios body {
             <button id="attachBtn" class="icon-btn attach-plus" type="button" title="Attach pictures or a video" aria-label="Attach pictures or a video"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
             <textarea id="text" class="ta" rows="1" placeholder="Got a problem? We'll solve it together."></textarea>
 
-            <button id="pillMic" class="icon-btn pill-mic" type="button" title="Voice message: hold to record, or tap" aria-label="Voice message: hold to record, or tap"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+            <button id="pillMic" class="icon-btn pill-mic" type="button" title="Talk" aria-label="Talk"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
             <button id="send" class="send" type="button" title="Send" aria-label="Send">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                     <path d="M2 21l21-9L2 3v7l15 2-15 2z"/>
@@ -1768,8 +1768,7 @@ html.platform-ios body {
     // ✅ Sign out — forget the account and start a fresh guest.
     window.__signOut = function(){
       clearUserSession();
-      const go = () => location.reload();                          // the next person on this device must not find the old voice recordings
-      Promise.race([window.SherzVoiceMessage ? window.SherzVoiceMessage.clear() : null, new Promise((r) => setTimeout(r, 800))]).then(go, go);
+      location.reload();
     };
 
     // ✅ Sign in with Google — redirect flow (current backend). The page navigates away, so an
@@ -2702,7 +2701,7 @@ html.platform-ios body {
         }
         const out = [];
         for (const f of list.slice(0, 4)) out.push(await prepareImage(f));
-        opts.info = list[0] && list[0].sherzScreen ? { kind:'screen' } : { kind:'photos', names: list.map(f=>f.name) };
+        opts.info = { kind:'photos', names: list.map(f=>f.name) };
         return out;
       }catch(e){
         opts.prepErr = e && e.message === 'too_long' ? 'That video is longer than 5 minutes. Please choose a shorter one.' : 'I could not read that file. Try an MP4 or MOV from your phone, or a picture.';
@@ -2710,15 +2709,10 @@ html.platform-ios body {
       }
     }
     // One place builds the request: multipart when a picture is attached, JSON otherwise.
-    // the language chosen in Appearance ('uz' | 'ru' | 'en'), or '' on "Auto"
-    function langLock(){ const L = window.SherzI18n; return L && L.pref && L.pref !== 'auto' && ['uz','ru','en'].includes(L.lang) ? L.lang : ''; }
-    function buildChatRequest(q, file, expert, info, screen){
+    function buildChatRequest(q, file, expert, info){
       const uiLang = (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en');          // the language picked in Appearance, or the device language
       histCache.delete(currentConvId);                              // a new turn is about to be saved: the cached copy of this thread would miss it
       const base = { message: q, userId: GUEST_ID, conversationId: currentConvId || 'new', lang: uiLang };
-      if (langLock()) base.langLock = true;                       // chosen in Appearance (not "Auto"): SHERZ stays in it
-      if (window.SherzControl && window.SherzControl.can) base.canControl = true;      // mouse and keyboard: only the Windows app, every action approved there
-      if (screen) base[screen === 'private' ? 'screenDeclined' : screen] = screen === 'private' ? 'private' : true;                            // canSeeScreen: SHERZ may ask to look · screenDeclined: it asked, and no window was chosen
       if (expert) base.expertMode = true;                         // "/agent …" → Expert Mode, where the model may PROPOSE plans
       if (file){
         const fd = new FormData();                               // NB: no manual Content-Type — the browser adds the boundary
@@ -2745,10 +2739,7 @@ html.platform-ios body {
       const slash = /^\/agent\b\s*/i.exec(msg);                  // "/agent make a note called ideas.md …"
       if (slash){ expert = true; msg = msg.slice(slash[0].length).trim(); }
       if (!msg && !file) return;
-      const seen = !file && window.SherzScreen ? await window.SherzScreen.typed(msg) : { msg, file: null };       // "look at my screen" → one picture of a window the person picks
-      if (seen.stop) return;
-      msg = seen.msg;
-      const files = seen.file ? [seen.file] : file ? (att.getAll ? att.getAll() : [file]) : [];
+      const files = file ? (att.getAll ? att.getAll() : [file]) : [];
       const sent = ta.value;
       // Clear the composer the moment Send is pressed (text + attachment preview) so nothing lingers.
       ta.value = '';
@@ -2757,10 +2748,10 @@ html.platform-ios body {
       const bubble = addUser(msg, null, files.length ? { pending: true } : null);
       if (msg) setMoodUI(detectMood(msg));
       if (bubble && files.length) fillUserMedia(bubble, files);  // thumbnails fill in a moment later (not awaited)
-      sendToServer(msg, 'text', { file: seen.file || file, files, expert, looked: !!seen.declined, declined: seen.declined, onRejected: ()=>{
+      sendToServer(msg, 'text', { file, files, expert, onRejected: ()=>{
         // the server/preparation refused the media: give the person their text and attachment back so they can fix and resend
         if (!ta.value) ta.value = sent;
-        if (files.length && !seen.file && att.restore && !att.get()) att.restore(files);
+        if (files.length && att.restore && !att.get()) att.restore(files);
       }});
     }
 
@@ -2946,50 +2937,7 @@ html.platform-ios body {
       feed.scrollTop = feed.scrollHeight;
       return el;
     }
-    // Desktop app: the helper is built in. The folder is chosen in the system's own window (the page cannot name one); then the usual one-time code links it to this account.
-    let deskCard = null, deskMsg = '';
-    const deskErr = (r) => ({ home: 'That folder is too big to share. Choose one folder inside it.', system: 'That folder holds system files or keys. Choose another one.' })[r && r.error] || ('Could not connect: ' + String((r && r.error) || 'unknown error'));
-    async function deskHelperRender(H){
-      const s = await H.helperState(); if (!s || !deskCard) return;
-      let mine = true;
-      if (s.connected){ const r = await fetchWithAuth(apiUrl('/api/helper/status')).then((x)=>x.ok ? x.json() : null).catch(()=>null); if (r) mine = (r.devices || []).some((d)=>d.id === s.deviceId); }
-      const on = s.connected && mine, btn = (a, label, cls) => `<button class="plan-btn ${cls || ''}" data-dh="${a}">${label}</button>`;
-      const chip = !on ? '' : s.paused ? '<span class="plan-chip risk-medium">Paused</span>' : s.online ? '<span class="plan-chip risk-low">Online</span>' : '<span class="plan-chip">Connecting…</span>';
-      deskCard.innerHTML = `<div class="plan-head"><span class="plan-title">Files on this computer</span>${chip}</div>
-        ${on ? `<div class="plan-note"><code>${esc(s.folder)}</code></div>` : ''}
-        ${s.connected && !mine ? '<div class="plan-note">This computer is linked to another SHERZ account. Choose a folder to link it to yours.</div>' : ''}
-        <div class="plan-note">${on ? 'SHERZ can only work inside this folder. Old copies of deleted or replaced files are kept in its .sherz-trash folder.' : 'Choose one folder SHERZ may work with. It cannot open anything outside it, and it asks for your approval first.'}</div>
-        ${deskMsg ? `<div class="plan-err">${esc(deskMsg)}</div>` : ''}
-        <div class="plan-meta">${on ? btn(s.paused ? 'resume' : 'pause', s.paused ? 'Resume' : 'Pause') + btn('choose', 'Change folder') + btn('off', 'Disconnect', 'danger') : btn('choose', 'Choose folder')}</div>`;
-    }
-    async function deskHelperAct(H, act){
-      deskMsg = '';
-      if (act === 'pause' || act === 'resume') await H.helperPause(act === 'pause');
-      const old = await H.helperState(), forget = (id) => id && fetchWithAuth(apiUrl('/api/helper/devices/' + encodeURIComponent(id)), { method:'DELETE' }).catch(()=>{});
-      if (act === 'off'){ await H.helperDisconnect(); await forget(old && old.deviceId); }
-      if (act === 'choose'){
-        const f = await H.helperChoose();
-        if (f && f.ok){
-          const c = await fetchWithAuth(apiUrl('/api/helper/pair-code'), { method:'POST', headers:{'Content-Type':'application/json'}, body:'{}' }).then((x)=>x.json()).catch(()=>null);
-          const r = c && c.code ? await H.helperPair(c.code) : { ok:false, error: (c && c.error) || 'no answer from the server' };
-          if (r && r.ok) await forget(old && old.deviceId); else deskMsg = deskErr(r);
-        } else if (f && !f.canceled) deskMsg = deskErr(f);
-      }
-      await deskHelperRender(H);
-    }
-    function deskHelperCommand(H){ if (deskCard) deskCard.remove(); deskMsg = ''; deskCard = helperBubble(''); return deskHelperRender(H).then(()=>{ feed.scrollTop = feed.scrollHeight; }); }
-    { const H = window.SherzNativeHost;
-      if (H && H.helperState){
-        H.onOpenHelper(()=>deskHelperCommand(H));
-        H.onHelperChanged(()=>{ if (deskCard && deskCard.isConnected && !deskCard.dataset.busy) deskHelperRender(H); });
-        document.addEventListener('click', async (e)=>{
-          const b = e.target.closest && e.target.closest('[data-dh]'); if (!b || !deskCard || !deskCard.contains(b) || deskCard.dataset.busy) return;
-          deskCard.dataset.busy = '1'; deskCard.querySelectorAll('button').forEach((x)=>{ x.disabled = true; });
-          try { await deskHelperAct(H, b.dataset.dh); } finally { delete deskCard.dataset.busy; await deskHelperRender(H); }
-        });
-      } }
     async function helperCommand(){
-      const H = window.SherzNativeHost; if (H && H.helperState && await H.helperState()) return deskHelperCommand(H);
       const st = await fetchWithAuth(apiUrl('/api/helper/status')).then(async (r)=>({ ok:r.ok, j: await r.json().catch(()=>({})) })).catch(()=>({ ok:false, j:{} }));
       const d = st.ok ? (st.j.devices || []).find((x)=>x.online) : null;
       if (d){
@@ -3638,7 +3586,7 @@ html.platform-ios body {
         const r = await fetchWithAuth(apiUrl('/api/tts'), {
           method: 'POST',
           headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ text: q, ...(langLock() ? { lock: langLock() } : {}) })
+          body: JSON.stringify({ text: q })
         });
         if (!r.ok) throw new Error(`TTS HTTP ${r.status}`);
 
@@ -3771,7 +3719,7 @@ html.platform-ios body {
         const ac = new AbortController(), killer = setTimeout(() => ac.abort(), 15000);    // a hung voice request must never freeze the reply: after 15 s the sentence is shown as text
         seg.p = fetchWithAuth(apiUrl('/api/tts'), {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ac.signal,
-          body: JSON.stringify({ text: seg.text.trim(), ...(langLock() ? { lock: langLock() } : {}) })
+          body: JSON.stringify({ text: seg.text.trim() })
         }).then(r => r.ok ? r.blob() : Promise.reject(new Error('TTS HTTP ' + r.status)))
           .then(b => (b && b.size) ? b : null)
           .catch(e => { console.warn('[voice-sync] TTS failed for a sentence — showing its text only:', e.message); return null; })
@@ -3879,11 +3827,6 @@ html.platform-ios body {
     // =========================
     // ✅ Send pipeline (server)
     // =========================
-    function showScreenPicture(wrap, file){                     // the picture SHERZ was shown appears in the question's own bubble
-      if (!wrap || !file || wrap.querySelector('.msg-media-box')) return;
-      const box = document.createElement('div'); box.className = 'msg-media-box pending';
-      wrap.insertBefore(box, wrap.classList.contains('has-voice') ? wrap.querySelector('.vmsg-text, .vmsg-note, .time') : wrap.firstChild); fillUserMedia(wrap, [file]);
-    }
     async function sendToServer(text, source, opts){
       opts = opts || {};
       const q = (text||'').trim();
@@ -3909,8 +3852,7 @@ html.platform-ios body {
           armWatchdog();                                        // video preparation can take a few seconds
           if (!opts.prepared){ hideTyping(); setStatus('idle'); if (opts.onRejected) opts.onRejected(); return addError(opts.prepErr || 'I could not read that file.'); }
         }
-        const canLook = !opts.file && !opts.expert && !opts.looked && !!(window.SherzScreen && window.SherzScreen.can);
-        const req = buildChatRequest(q, opts.prepared || null, opts.expert, opts.info, opts.declined ? (opts.declined === 'private' ? 'private' : 'screenDeclined') : canLook ? 'canSeeScreen' : '');
+        const req = buildChatRequest(q, opts.prepared || null, opts.expert, opts.info);
         const r = await fetchWithAuth(apiUrl('/api/chat-stream'), {
           method:'POST',
           headers: req.headers,
@@ -3951,7 +3893,7 @@ html.platform-ios body {
         feed.scrollTop = feed.scrollHeight;
 
         let liveText = '';
-        let finalText = null, wantsLook = false;
+        let finalText = null;
         let sseBuffer = '';
         const reader = r.body.getReader();
         const decoder = new TextDecoder();
@@ -4001,8 +3943,6 @@ html.platform-ios body {
               genProgressClear();
               finalText = payload.text ?? liveText;
               adoptConversation(payload.conversationId);
-              wantsLook = !!payload.look && canLook;
-              if (payload.control && window.SherzControl) setTimeout(() => window.SherzControl.run(String(payload.control)), 900);      // after the reply is on screen
             } else if (eventType === 'progress'){
               genProgress(payload);                          // live "⏳ Generating … " while a file / picture is being made
             } else if (eventType === 'plan'){
@@ -4018,13 +3958,6 @@ html.platform-ios body {
           }
         }
 
-        if (wantsLook){                                       // SHERZ needs to see something: the person picks a window, then the same question goes out again with the picture
-          clearTimeout(wd); if (vs) vs.cancel(); wrap.remove(); streamWrap = null; setStatus('idle');
-          const mine = Array.from(feed.querySelectorAll('.bubble.me')).pop(), seen = await window.SherzScreen.look(text);
-          if (turnAbort.signal.aborted) return;               // another chat was opened meanwhile
-          if (seen.file) showScreenPicture(mine, seen.file);
-          return await sendToServer(text, source, { ...opts, prepared: null, info: null, looked: true, declined: seen.file ? false : seen.error === 'private' ? 'private' : true, file: seen.file || null, files: seen.file ? [seen.file] : [] });
-        }
         const said = (finalText != null ? finalText : liveText).trim();
         wrap._raw = said;                   // lets "Copy" / "Delete" work on this streamed bubble
         if (!said){
@@ -4135,14 +4068,13 @@ html.platform-ios body {
     });
 
     $('text').addEventListener('input', ()=> markActivity());
-    const atWork = () => ['thinking','transcribing','responding','speaking'].includes(lastMode);      // entering or leaving the text box must not hide that SHERZ is still busy
     $('text').addEventListener('focus', ()=>{
       markActivity();
-      if (!atWork()) setStatus('listening');
+      setStatus('listening');
     });
     $('text').addEventListener('blur', ()=>{
       markActivity();
-      if (!atWork()) setStatus('idle');
+      setStatus('idle');
     });
 
     $('send').addEventListener('click', ()=>{
@@ -4212,7 +4144,9 @@ html.platform-ios body {
         else if (micBtnReal) micBtnReal.click();
       });
     }
-    // #pillMic (the microphone inside the bar) records voice messages: public/voice-message.js
+    { const pm = $('pillMic');                                     // mic inside the open chat bar: same engine as the big mic; turns green while recording
+      if (pm && heroMicBtn){ pm.addEventListener('click', ()=> heroMicBtn.click());
+        new MutationObserver(()=> pm.classList.toggle('listening', heroMicBtn.classList.contains('listening'))).observe(heroMicBtn, { attributes:true, attributeFilter:['class'] }); } }
     const kbdToggleBtn = $('kbdToggle');
     const composerShellEl = $('composerShell');
     if (kbdToggleBtn && composerShellEl){
@@ -4484,7 +4418,6 @@ html.platform-ios body {
   // Whisper invents YouTube-style captions for silence/noise — never let those reach the chat
   const NOISE_RX = /(subscribe|thanks? for watching|thank you for watching|like and subscribe|see you (in the )?next|amara\.org|subtitles? by|^\s*you\s*[.!]?\s*$|^[\s.…,!?\-♪♫]*$|^\s*[\[(]\s*(music|applause|silence|noise)\s*[\])]\s*$)/i;
   const isNoiseTranscript = (t) => !t || NOISE_RX.test(t);
-  window.__sherzNoiseText = isNoiseTranscript;
 
   // Fires once mediaRecorder.stop() finishes flushing its final chunk —
   // sends the finished blob to the existing /api/stt (Whisper) endpoint
@@ -4905,7 +4838,6 @@ function hideProactiveReturnToast(){
       if (IMG_MARK_RE.test(body)){ body = body.replace(IMG_MARK_RE,''); chip = '<div class="msg-img-chip">' + (/^\u{1F39E}/u.test(text) ? '\u{1F39E}\uFE0F Video' : '\u{1F4F7} Rasm') + '</div>'; }
       wrap._raw = body;
       wrap.innerHTML = `${chip}${body ? renderLiteMd(body) : ''}<span class="time" title="${new Date(ts || Date.now()).toLocaleString()}">${fmtStamp(ts)}</span>`;
-      if (role !== 'ai' && !chip){ wrap.dataset.ts = String(+new Date(ts || Date.now())); if (window.SherzVoiceMessage) window.SherzVoiceMessage.decorate(wrap, body, ts); }
       return wrap;
     }
 
@@ -5142,18 +5074,8 @@ function hideProactiveReturnToast(){
     // ── Voice mode bridge (public/voice-mode.js): the few things the live-voice screen needs from this page ──
     window.__sherzVoiceBridge = {
       apiUrl, authReady, getToken: currentToken,
-      // voice messages (public/voice-message.js): the recognised text goes out as a normal typed message, so the answer is text and the microphone stays off
-      fetch: (u, o) => fetchWithAuth(u, o), userId: () => GUEST_ID, status: (m) => setStatus(m), sendText: async (text, wrap, note) => {
-        const seen = window.SherzScreen ? await window.SherzScreen.spoken(text) : { file: null };
-        if (!seen.file) return sendToServer(text, 'text', { looked: !!seen.declined, declined: seen.declined });
-        showScreenPicture(wrap, seen.file);
-        return sendToServer(text, 'text', { file: seen.file, files: [seen.file] });
-      },
-      showScreen: (wrap, file) => showScreenPicture(wrap, file),
-      hint: (s) => (s ? showComposerHint(s) : hideComposerHint()), active: () => { markActivity(); setOrbChatActive(true); }, scroll: () => { feed.scrollTop = feed.scrollHeight; },
       getConvId: () => currentConvId,
       lang: () => (window.SherzI18n && window.SherzI18n.lang) || (window.__sherzUiLang ? window.__sherzUiLang() : 'en'),
-      langLock: () => !!langLock(),
       viewing: (id) => (id ? currentConvId === id : !currentConvId),          // is the thread the voice session belongs to the one on screen?
       threadLabel: () => { try{ return ($('modeBadgeText') && $('modeBadgeText').textContent) || 'SHERZ'; }catch(e){ return 'SHERZ'; } },
       // after a voice session: the saved messages of that thread replace the live bubbles (real ids → select / delete work, nothing doubled)
@@ -6412,7 +6334,6 @@ function hideProactiveReturnToast(){
           toast(why, 4200); return;
         }
         histCache.delete(currentConvId);                                                 // deleted on the server → forget the cached copy
-        list.forEach(b => { if (b._voiceKey && window.SherzVoiceMessage) window.SherzVoiceMessage.remove(b._voiceKey); });
         if (!feed.querySelector('.bubble')) introForCurrent();                           // emptied the chat → show the usual starting card
         toast(list.length === 1 ? 'Message deleted' : list.length + ' messages deleted');
       }
@@ -6655,11 +6576,7 @@ setMoodUI({ mood: 'Calm', state: 'Neutral' });
   <script src="/native.js" defer></script>
   <script src="/wake-match.js" defer></script>
   <script src="/wake-word.js" defer></script>
-  <script src="/wake-local.js" defer></script>
   <script src="/voice-mode.js" defer></script>
-  <script src="/voice-message.js" defer></script>
-  <script src="/screen-look.js" defer></script>
-  <script src="/pc-control.js" defer></script>
   <script src="/voice-clone.js" defer></script>
   <script src="/account-security.js" defer></script>
   <script src="/script.js" defer></script>
