@@ -60,7 +60,9 @@ function createWindow() {
   win.on('page-title-updated', (e) => e.preventDefault());                       // the window is always called just "SHERZ", whatever the page's <title> says
   // the header becomes the drag handle; its buttons stay clickable and leave room for the window buttons on the right (or the traffic lights on a Mac)
   const FRAME_CSS = `.topbar{-webkit-app-region:drag;user-select:none}
-.topbar button,.topbar a,.topbar input,.topbar select,.topbar [role=button],.topbar [data-lang-pref]{-webkit-app-region:no-drag}
+.topbar #orbShell,.topbar button,.topbar a,.topbar input,.topbar select,.topbar [role=button],.topbar [data-lang-pref]{-webkit-app-region:no-drag}
+.vm-screen{-webkit-app-region:no-drag}
+.vm-close{top:56px!important}
 .topbar{box-sizing:border-box;${process.platform === 'darwin' ? 'padding-left:max(84px,env(titlebar-area-x,0px))' : 'padding-right:calc(100vw - env(titlebar-area-width,100vw) + 8px)'}}
 html,body{height:100%;margin:0}
 /* compact header: 44 px, same height as the window buttons */

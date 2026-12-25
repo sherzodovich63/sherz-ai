@@ -1515,7 +1515,7 @@ html.vm-open, html.vm-open body{ overflow:hidden; }
 .vm-thread{ font-size:11px; opacity:.55; margin-top:2px; max-width:56vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 
 /* ───────── hands-free: one orb, one text box ───────── */
-html.vm-ok #heroMic, html.vm-ok #voiceModeBtn, html.vm-ok #pillMic{ display:none !important; }
+html.vm-ok #heroMic, html.vm-ok #voiceModeBtn{ display:none !important; }          /* the mic in the text bar stays visible: it opens live voice */
 html.vm-ok .vm-controls{ display:none; }
 .vm-canvas{ cursor:pointer; -webkit-tap-highlight-color:transparent; }
 .vm-canvas:focus-visible{ outline:2px solid rgba(255,255,255,.5); outline-offset:6px; border-radius:50%; }

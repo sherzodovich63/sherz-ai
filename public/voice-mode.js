@@ -698,9 +698,10 @@
     openTextBar.done = true;
     if (shell.classList.contains('collapsed')) tog.click();
   }
-  function boot() { const C = window.Capacitor, app = !!(C && C.isNativePlatform && C.isNativePlatform()), wake = !!(C && C.isPluginAvailable && C.isPluginAvailable('SherzVoice')); const hide = supported() && !(app && !wake); document.documentElement.classList.toggle('vm-ok', hide); ensureButton(); bindWake(); if (hide) openTextBar(); else bindPillMic(); }   // in the app, until the on-phone wake word exists: the app opens on the voice row (wave · mic · keyboard) and the mic in the text bar starts live voice
+  function boot() { const C = window.Capacitor, app = !!(C && C.isNativePlatform && C.isNativePlatform()), wake = !!(C && C.isPluginAvailable && C.isPluginAvailable('SherzVoice')); const hide = supported() && !(app && !wake); document.documentElement.classList.toggle('vm-ok', hide); ensureButton(); if (supported()) { buildUI(); bindPillMic(); } bindWake(); if (hide) openTextBar(); }   // in the app, until the on-phone wake word exists: the app opens on the voice row (wave · mic · keyboard) and the mic in the text bar starts live voice
   function bindPillMic() {
     const pm = document.getElementById('pillMic'); if (!pm || pm._vm || !supported()) return; pm._vm = true;
+    pm.title = t('Voice mode'); pm.setAttribute('aria-label', t('Voice mode'));
     pm.addEventListener('click', (e) => { e.preventDefault(); e.stopImmediatePropagation(); toggle(); }, true);          // capture: runs before the old dictation handler
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
