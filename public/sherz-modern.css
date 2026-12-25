@@ -2045,3 +2045,26 @@ html .input-pill.vmsg-hold #pillMic{ background:#e5484d; color:#fff; border-colo
 .bubble.me.has-voice{ white-space:normal; }
 @media (max-width:420px){ .vmsg-hold .vmsg-live{ display:none; } .vmsg-slide{ flex:1; text-align:center; } }
 @media (prefers-reduced-motion:reduce){ .vmsg-dot{ animation:none; } }
+
+/* ───────── teaching the wake word (public/wake-local.js) ───────── */
+.wt-back{ position:fixed; inset:0; z-index:100000; display:grid; place-items:center; padding:20px; background:rgba(5,5,8,.72); backdrop-filter:blur(8px); -webkit-app-region:no-drag; }
+.wt-box{ width:min(460px, 100%); max-height:100%; overflow:auto; box-sizing:border-box; padding:26px; border-radius:24px; border:1px solid var(--line); background:#121219; color:var(--text); box-shadow:0 30px 80px rgba(0,0,0,.5); }
+html[data-theme="light"] .wt-box{ background:#fff; }
+.wt-title{ margin:0 0 10px; font-size:20px; line-height:1.3; }
+.wt-text, .wt-note, .wt-read{ margin:0 0 16px; font-size:15px; line-height:1.55; }
+.wt-text{ opacity:.8; }
+.wt-read{ padding:14px 16px; border-radius:14px; background:rgba(var(--acc-rgb,124,58,237),.12); font-size:16.5px; line-height:1.6; }
+.wt-note{ min-height:1.55em; font-weight:600; }
+.wt-dots{ display:flex; gap:8px; margin:0 0 16px; }
+.wt-dots i{ flex:1; height:10px; border-radius:5px; background:rgba(128,128,150,.28); }
+.wt-dots i.on{ background:var(--accent); }
+.wt-bar{ height:10px; border-radius:5px; overflow:hidden; background:rgba(128,128,150,.28); margin:0 0 16px; }
+.wt-bar i{ display:block; height:100%; width:0; background:var(--accent); transition:width .2s linear; }
+.wt-row{ display:flex; justify-content:flex-end; gap:10px; }
+.wt-row .btn{ min-height:42px; padding:0 18px; }
+html .wt-box .wt-yes{ background:#6d3fe0; color:#fff; border-color:transparent; }
+.wt-box [hidden]{ display:none; }
+.wt-hit .wt-box{ animation:wtHit .6s ease-out; }
+@keyframes wtHit{ 0%{ box-shadow:0 0 0 0 rgba(52,211,153,.8); } 100%{ box-shadow:0 0 0 34px rgba(52,211,153,0); } }
+@media (prefers-reduced-motion:reduce){ .wt-hit .wt-box{ animation:none; outline:3px solid #34d399; } }
+#wakeTeach, #wakeForget{ margin-top:10px; margin-right:8px; }

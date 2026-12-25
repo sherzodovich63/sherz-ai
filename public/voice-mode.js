@@ -673,9 +673,9 @@
       sbEl.addEventListener('change', () => W.setStandby(sbEl.value));
     }
     const paint = () => {
-      const st = W.status(); on.checked = st.on; hey.checked = st.hey; hey.disabled = !st.on;
+      const st = W.status(); on.checked = st.on; hey.checked = st.hey; hey.disabled = !st.on; hey.parentNode.hidden = st.engine === 'sherz-local';
       let msg = '';
-      if (st.state === 'unsupported') msg = t('Your browser can’t listen for a wake word.');
+      if (st.state === 'unsupported') msg = window.SherzWakeTeach && window.SherzWakeTeach.needed ? t('Teach SHERZ your voice first. Until then it can’t hear “SHERZ” in this app.') : t('Your browser can’t listen for a wake word.');
       else if (st.on && st.state === 'blocked') msg = t('Allow the microphone to use the wake word.');
       else if (st.on) msg = st.cloud ? t('Testing mode: your browser’s speech service listens for the wake word. A private on-device model replaces this before launch.') : t('The wake word is detected on this device; audio is sent only after “SHERZ”.');
       if (st.on && st.state === 'paused') msg = t('Listening is paused so your microphone is free. Touch, type or come back to this tab to listen again.');
@@ -683,11 +683,12 @@
       if (st.on && st.suspended && st.state !== 'session') msg = t('Tap anywhere once so the browser lets SHERZ use sound.');
       if (st.on && st.state === 'armed' && st.idleLeft != null) { const m = Math.max(1, Math.ceil(st.idleLeft / 60)); msg = (msg ? msg + ' ' : '') + t('Microphone lets go in about {n} min if you do nothing.').replace('{n}', m); }
       if (st.err === 'lang-fallback') msg = t('This browser cannot recognize that language for the wake word, so it is listening in English instead. Chrome supports Uzbek best.') + (msg ? ' ' + msg : '');
+      if (st.err === 'local') msg = t('The wake word detector could not start. Restart SHERZ.');
       if (st.err === 'network') msg = t('The browser’s speech service can’t be reached — check the internet connection. (Chrome works best.)');
       else if (st.err === 'audio-capture') msg = t('No microphone found.');
       note.textContent = msg;
       if (heardEl) { const fresh = st.heard && Date.now() - st.heardAt < 15000; heardEl.hidden = !st.on || st.state === 'unsupported' || st.state === 'paused' || !!st.native; heardEl.textContent = st.state === 'session' ? t('SHERZ is listening to you now.') : fresh ? t('Heard:') + (st.recActive ? ' (' + st.recActive + ')' : '') + ' “' + st.heard + '”' : t('Waiting for “SHERZ”…'); }
-      if (langEl) { langEl.parentNode.hidden = !!st.native; if (langEl.value !== st.recLang) langEl.value = st.recLang; }
+      if (langEl) { langEl.parentNode.hidden = !!st.native || !st.cloud; if (langEl.value !== st.recLang) langEl.value = st.recLang; }
       if (sbEl) sbEl.parentNode.hidden = !!st.native;                                  // the phone app listens in the background by itself: neither choice applies
       if (sbEl && sbEl.value !== st.standby) sbEl.value = st.standby;
       const orb = document.getElementById('orbShell');

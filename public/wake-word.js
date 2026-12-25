@@ -35,7 +35,8 @@
   const isNativeApp = () => { try { return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()); } catch (e) { return false; } };   // mobilefix
   const webSpeech = {
     name: 'standin-webspeech', cloud: true,
-    available: () => !isNativeApp() && !!(window.SpeechRecognition || window.webkitSpeechRecognition),
+    available: () => !isNativeApp() && !window.SherzNativeHost && !!(      /* the desktop app has no online recognizer: wake-local.js hears the word there */
+      window.SpeechRecognition || window.webkitSpeechRecognition),
     create({ getMode, lang: getLang, onWake }) {
       const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
       let rec = null, running = false, retryTimer = 0, lang0 = null, fails = 0, starts = [];
